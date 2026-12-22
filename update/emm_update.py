@@ -369,22 +369,34 @@ def migriere(p, paket, protokoll):
             stand = int(f.read().strip() or 0)
     except (OSError, ValueError):
         stand = 0
-    ordner = os.path.join(paket, "regler", "emm", "migration")
-    schritte = []
-    for f in sorted(glob.glob(os.path.join(ordner, "m[0-9]*.py"))):
-        spec = importlib.util.spec_from_file_location("emm_migration_" + os.path.basename(f)[:-3], f)
-        mod = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(mod)
-        schritte.append((int(mod.NR), os.path.basename(f), mod))
-    for nr, name, mod in sorted(schritte, key=lambda x: x[0]):
-        if nr <= stand:
-            continue
-        protokoll("Migration %d (%s)" % (nr, name))
-        mod.schritt(p.konfig, p.daten)
-        os.makedirs(p.konfig, exist_ok=True)
-        with open(schema_datei, "w") as f:
-            f.write("%d\n" % nr)
-        stand = nr
+    regler = os.path.join(paket, "regler")
+    ordner = os.path.join(regler, "emm", "migration")
+    # Schritte dürfen `emm` importieren, und zwar den neuen Stand aus dem Paket (bei einer Neuinstallation liegt `emm` in keinem Suchpfad).
+    def emm_module():
+        return [m for m in sys.modules if m == "emm" or m.startswith("emm.")]
+    gemerkt = {m: sys.modules.pop(m) for m in emm_module()}             # ein schon geladener alter Stand darf nicht gelten
+    sys.path.insert(0, regler)
+    try:
+        schritte = []
+        for f in sorted(glob.glob(os.path.join(ordner, "m[0-9]*.py"))):
+            spec = importlib.util.spec_from_file_location("emm_migration_" + os.path.basename(f)[:-3], f)
+            mod = importlib.util.module_from_spec(spec)
+            spec.loader.exec_module(mod)
+            schritte.append((int(mod.NR), os.path.basename(f), mod))
+        for nr, name, mod in sorted(schritte, key=lambda x: x[0]):
+            if nr <= stand:
+                continue
+            protokoll("Migration %d (%s)" % (nr, name))
+            mod.schritt(p.konfig, p.daten)
+            os.makedirs(p.konfig, exist_ok=True)
+            with open(schema_datei, "w") as f:
+                f.write("%d\n" % nr)
+            stand = nr
+    finally:
+        sys.path.remove(regler)
+        for m in emm_module():
+            del sys.modules[m]
+        sys.modules.update(gemerkt)
     return stand
 
 
@@ -528,7 +540,10 @@ def einspielen(archiv, p=None, sc=None, summe=None, erwartet=None, erzwingen=Fal
         for w in warn:
             log("WARNUNG: " + w)
         ergebnis["warnungen"] = warn
-        schema = migriere(p, paket, log)
+        try:
+            schema = migriere(p, paket, log)
+        except Exception as e:                                        # jeder Fehler eines Schritts führt auf den Rückweg
+            raise UpdateFehler("Migration fehlgeschlagen: %s: %s" % (type(e).__name__, e))
         ergebnis["schema"] = schema
         if units_geaendert:
             sc.daemon_reload()

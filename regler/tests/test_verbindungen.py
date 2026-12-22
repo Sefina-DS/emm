@@ -185,6 +185,35 @@ class Netzzaehler(Basis):
             erg, _ = v.soll(dict(q, wechselrichter=[]), [self.zaehler_adapter()])
             self.assertEqual(erg, [])
 
+    def test_gespeicherte_baudrate_reicht_ohne_erkennung(self):
+        """Neueinrichtung: Der Helfer läuft in einem eigenen Prozess, er kennt weder das Suchergebnis noch eine Aufzeichnung."""
+        a = {"wechselrichter": [], "netzzaehler": {"quelle": "adapter:Z1", "baud": 9600, "adresse": 3}}
+        erg, hinweise = v.soll(a, [adapter("Z1")])
+        self.assertEqual(([(x["adapter"], x["baud"], x["geraete"][0]["adresse"]) for x in erg], hinweise), ([("Z1", 9600, 3)], []))
+
+    def test_auswahl_und_suche_speichern_die_baudrate(self):
+        from unittest import mock
+        from emm.kern import adapter as ad, anlage
+        d = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, d, True)
+        os.makedirs(os.path.join(d, "konfig"))
+        fund = {"art": "zaehler", "baud": 9600, "adresse": 1}
+        werte = lambda: {k: w for k, w in anlage.lade(d)["netzzaehler"].items() if k != "gewaehlt"}
+        with mock.patch.object(ad, "gefundenes_geraet", return_value=None):
+            anlage.netzzaehler_waehlen(d, "adapter:Z1", ["adapter:Z1"])
+        self.assertEqual(werte(), {"quelle": "adapter:Z1"})
+        anlage.netzzaehler_merken(d, "Z2", fund)                                     # anderer Adapter: nichts
+        anlage.netzzaehler_merken(d, "Z1", {"art": "hybrid", "baud": 19200})         # kein Zähler: nichts
+        self.assertEqual(werte(), {"quelle": "adapter:Z1"})
+        ad._fund_melden(d, fund, "Z1")                                               # die Suche findet den schon eingetragenen Zähler
+        self.assertEqual(werte(), {"quelle": "adapter:Z1", "baud": 9600, "adresse": 1})
+        with mock.patch.object(ad, "gefundenes_geraet", return_value=None):          # erneut gewählt: die Werte bleiben
+            anlage.netzzaehler_waehlen(d, "adapter:Z1", ["adapter:Z1"])
+        self.assertEqual(werte(), {"quelle": "adapter:Z1", "baud": 9600, "adresse": 1})
+        with mock.patch.object(ad, "gefundenes_geraet", return_value=dict(fund, baud=19200)):
+            anlage.netzzaehler_waehlen(d, "adapter:Z9", ["adapter:Z9"])
+        self.assertEqual(werte(), {"quelle": "adapter:Z9", "baud": 19200, "adresse": 1})
+
     def test_nicht_erkannt_nicht_gesteckt_belegt(self):
         a = {"wechselrichter": [], "netzzaehler": {"quelle": "adapter:Z1"}}
         self.assertIn("nicht gesteckt", v.soll(a, [])[1][0])

@@ -413,6 +413,24 @@ class Migration(unittest.TestCase):
         with open(os.path.join(self.p.daten, "konfig", "anlage.json.vor-1")) as f:
             self.assertEqual(f.read(), "{}")                                                    # Migration 1 lief nicht noch einmal
 
+    def test_migration_importiert_emm_aus_dem_neuen_paket(self):
+        """Neuinstallation: `emm` liegt in keinem Suchpfad, der Schritt muss das Paket trotzdem laden."""
+        mig = "NR = 1\n\n\ndef schritt(konfig, daten):\n    from emm.nur_im_paket import WERT\n    assert WERT == 7\n"
+        a, _ = archiv_aus(self.w, "0.2.0", inhalt="a = 2\n", extra={"regler/emm/__init__.py": "", "regler/emm/nur_im_paket.py": "WERT = 7\n",
+                                                                      "regler/emm/migration/m0001_test.py": mig})
+        pfade = list(sys.path)
+        r = self._lauf(a)
+        self.assertEqual(r["ergebnis"], "ok", r.get("fehler"))
+        self.assertEqual(sys.path, pfade)
+
+    def test_fehler_in_der_migration_geht_auf_den_rueckweg(self):
+        mig = "NR = 1\n\n\ndef schritt(konfig, daten):\n    raise ImportError('kaputt')\n"
+        a, _ = archiv_aus(self.w, "0.2.0", inhalt="a = 2\n", extra={"regler/emm/migration/m0001_test.py": mig})
+        r = self._lauf(a)
+        self.assertEqual(r["ergebnis"], "zurueckgerollt")
+        self.assertIn("Migration fehlgeschlagen: ImportError: kaputt", r["fehler"])
+        self.assertFalse(os.path.exists(os.path.join(self.p.konfig, "schema")))
+
     def test_von_der_migration_entfernter_dienst_wird_nicht_erwartet(self):
         """Pi-Fall: Migration 1 entfernt `emm-schatten.timer`, der vorher aktiv war. Die Nachprüfung darf ihn danach nicht als aktiv verlangen (sonst Rückweg)."""
         marker = os.path.join(self.p.daten, "konfig", "weg")

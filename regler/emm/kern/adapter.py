@@ -300,6 +300,11 @@ def _fund_melden(daten, gerat, adapter_id):
     if not daten or not gerat:
         return
     try:
+        from emm.kern import anlage
+        anlage.netzzaehler_merken(daten, adapter_id, gerat)
+    except Exception:
+        pass
+    try:
         from emm.kern import geraeteregister
         f = geraeteregister.fund_rs485(gerat, adapter_id)
         if f:

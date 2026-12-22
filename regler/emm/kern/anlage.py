@@ -683,7 +683,32 @@ def netzzaehler_waehlen(daten, quelle, erlaubt):
     else:
         if quelle not in erlaubt:
             raise AnlageFehler("Dieser Zähler ist nicht gefunden worden")
-        d["netzzaehler"] = {"quelle": quelle, "gewaehlt": datetime.datetime.now().isoformat(timespec="seconds")}
+        eintrag = {"quelle": quelle, "gewaehlt": datetime.datetime.now().isoformat(timespec="seconds")}
+        if quelle.startswith("adapter:"):
+            from emm.kern import adapter
+            alt = d.get("netzzaehler") or {}
+            gefunden = _leitung(adapter.gefundenes_geraet(daten, quelle[len("adapter:"):]))
+            eintrag.update(gefunden or ({k: alt[k] for k in ("baud", "adresse") if k in alt} if alt.get("quelle") == quelle else {}))
+        d["netzzaehler"] = eintrag
+    _speichere(daten, d)
+
+
+def _leitung(gerat):
+    """Baudrate und Adresse eines am Adapter erkannten Zählers oder `{}`."""
+    if not gerat or gerat.get("art") != "zaehler" or not gerat.get("baud"):
+        return {}
+    return {"baud": int(gerat["baud"]), "adresse": int(gerat.get("adresse") or 1)}
+
+
+def netzzaehler_merken(daten, adapter_id, gerat):
+    """Hält nach einer Suche Baudrate und Adresse fest, wenn der Zähler an diesem Adapter schon als Netzzähler eingetragen ist. Der Helfer, der die Verbindung anlegt,
+    läuft in einem anderen Prozess und sieht das Suchergebnis sonst nie."""
+    d = lade(daten)
+    nz = d.get("netzzaehler") or {}
+    werte = _leitung(gerat)
+    if nz.get("quelle") != "adapter:%s" % adapter_id or not werte or all(nz.get(k) == w for k, w in werte.items()):
+        return
+    nz.update(werte)
     _speichere(daten, d)
 
 

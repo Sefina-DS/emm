@@ -51,11 +51,14 @@ sag "Quelle: $REPO ($API)"
 if [ -z "$W" ]; then
   [ "$(id -u)" = 0 ] || fehler "Bitte als root ausführen, zum Beispiel: sudo sh emm-start.sh"
   [ -r /etc/os-release ] || fehler "Dieses System wird nicht erkannt (/etc/os-release fehlt). EMM braucht Debian 12 oder neuer oder Ubuntu 22.04 oder neuer."
+  # in einer Untershell lesen: os-release setzt selbst VERSION und würde die gesuchte Version überschreiben
   # shellcheck disable=SC1091
-  . /etc/os-release
-  case " ${ID:-} ${ID_LIKE:-} " in
+  os_art="$(. /etc/os-release; echo "${ID:-} ${ID_LIKE:-}")"
+  # shellcheck disable=SC1091
+  os_name="$(. /etc/os-release; echo "${PRETTY_NAME:-unbekannt}")"
+  case " $os_art " in
     *" debian "*|*" ubuntu "*) ;;
-    *) fehler "Dieses System (${PRETTY_NAME:-unbekannt}) ist weder Debian noch Ubuntu. Dafür ist das Skript nicht gedacht." ;;
+    *) fehler "Dieses System ($os_name) ist weder Debian noch Ubuntu. Dafür ist das Skript nicht gedacht." ;;
   esac
   [ -d /run/systemd/system ] || fehler "systemd läuft nicht. EMM startet seine Dienste über systemd."
   frei="$(df -Pk /opt 2>/dev/null | awk 'NR==2 {print $4}')"

@@ -73,6 +73,9 @@ def _netzzaehler(anlage_daten, nach_id, gruppen, hinweise):
     treiber = treiberregister.netzzaehler()
     a = nach_id.get(aid)
     g = (a or {}).get("gerat") or {}
+    nz = anlage_daten.get("netzzaehler") or {}
+    if not g and nz.get("baud"):                                          # bei der Auswahl oder Suche gespeichert (eine neue Anlage hat noch keine Aufzeichnung)
+        g = {"art": "zaehler", "baud": nz["baud"], "adresse": nz.get("adresse")}
     if treiber is None:
         hinweise.append("Netzzähler: für die Bauart gibt es keinen Treiber")
     elif a is None:
