@@ -1,0 +1,128 @@
+# Schreib-Whitelist zum Geräteprofil solax-x3-hybrid-g4.toml (Geräte-Schicht, Schritt 4, 2026-12-06).
+# Bewusst eine EIGENE Datei neben dem lesenden Profil: Abfrager und Dekodierer lehnen jedes Profil mit [schreiben] ab, damit ein lesender Dienst
+# nie an einem Schreibweg hängt. Diese Datei liest nur `schreiblimit.py`. Sie liefert die STANDARDWERTE; maßgeblich bleibt im Betrieb die Datei
+# `konfig/schreiblimit_hybrid.json` (sie wird beim ersten Mal aus diesen Werten angelegt, `ergaenze` trägt Fehlendes nach, Vorhandenes bleibt).
+# Alles, was hier nicht steht, ist verboten. Inhalt und Werte sind 1:1 die bisherigen Standardwerte aus dem Code (Test `test_schreibprofil.py`).
+
+[schreiben]
+geraet = "hybrid"
+hinweis = "Hybrid (Adresse 1). 0x0024 (maximaler Ladestrom, 0,1 A) ist am 29.11.2026 mit 0 und 300 bestätigt, ob er im EEPROM landet, ist offen: darum wie EEPROM behandelt. 0x007C (Fernsteuerung) ist ein Dauerregister mit Zeitüberwachung."
+
+[[schreiben.register]]
+adresse = "0x0024"
+name = "Maximaler Ladestrom (0,1 A, 0 = Laden gesperrt, 300 = 30 A)"
+art = "eeprom"
+erlaubt = true
+min = 0
+max = 300
+max_pro_tag = 6
+min_abstand_s = 300
+max_gesamt = 20000
+
+[[schreiben.register]]
+adresse = "0x007C"
+name = "Fernsteuerung (13 Register, Wirkleistungsziel)"
+art = "dauer"
+erlaubt = true
+max_pro_minute = 40
+
+[[schreiben.register]]
+adresse = "0x0025"
+name = "Maximaler Entladestrom (nicht getestet)"
+art = "eeprom"
+erlaubt = false
+
+[[schreiben.register]]
+adresse = "0x0061"
+name = "Self Use: Min SOC (%), Schreibadresse laut SolaX-Protokoll, nur von Hand über rs485_einstellung.py"
+art = "eeprom"
+erlaubt = true
+min = 10
+max = 100
+max_pro_tag = 10
+min_abstand_s = 30
+max_gesamt = 500
+
+[[schreiben.register]]
+adresse = "0x0062"
+name = "Self Use: Laden aus dem Netz (0/1), nur von Hand über rs485_einstellung.py"
+art = "eeprom"
+erlaubt = true
+min = 0
+max = 1
+max_pro_tag = 10
+min_abstand_s = 30
+max_gesamt = 500
+
+[[schreiben.register]]
+adresse = "0x0063"
+name = "Self Use: Laden aus dem Netz bis (%), nur von Hand über rs485_einstellung.py"
+art = "eeprom"
+erlaubt = true
+min = 10
+max = 100
+max_pro_tag = 10
+min_abstand_s = 30
+max_gesamt = 500
+
+[[schreiben.register]]
+adresse = "0x0093"
+name = "Leseadresse (Min SOC/Netzladen), laut Protokoll nicht beschreibbar (am 16.12.2026 abgelehnt)"
+art = "eeprom"
+erlaubt = false
+
+[[schreiben.register]]
+adresse = "0x0094"
+name = "Leseadresse (Laden bis), laut Protokoll nicht beschreibbar (am 16.12.2026 nur Echo ohne Wirkung)"
+art = "eeprom"
+erlaubt = false
+
+[[schreiben.register]]
+adresse = "0x008F"
+name = "RS485-Funktion (Modbus oder Hub), nur von Hand"
+art = "eeprom"
+erlaubt = false
+
+[[schreiben.register]]
+adresse = "0x0000"
+name = "Uhrzeit setzen (FC16, 6 Register: Sekunde, Minute, Stunde, Tag, Monat, Jahr; Ortszeit)"
+art = "eeprom"
+erlaubt = true
+max_pro_tag = 6
+min_abstand_s = 30
+max_gesamt = 500
+
+[[schreiben.register]]
+adresse = "0x10000"
+name = "Entsperren vor dem Uhr-Setzen (FC6 auf 0x0000 mit 0x1AD4, am DataHub-Mitschnitt beobachtet; Schlüssel 0x10000 nur für die Zählung)"
+art = "eeprom"
+erlaubt = true
+min = 6868
+max = 6868
+max_pro_tag = 4
+min_abstand_s = 0
+max_gesamt = 200
+
+# Regeltelegramm (FC16 ab 0x007C, 13 Register): Schalter, Typ 1, Wirkleistungsziel als 32-Bit-Wert (niederwertiges Wort zuerst), Blindleistung 0,
+# Dauer 10 s, ..., Zeitüberwachung 5 s. Am 2026-11-29 byte-genau gegen DataHub-Telegramme geprüft, mit Go an der Anlage getestet.
+[[schreiben.telegramm]]
+name = "fernsteuerung"
+fc = 16
+start = 0x007C
+vorlage = ["an", 1, "wert_lw", "wert_hw", 0, 0, 10, 0, 0, 0, 0, 0, 5]
+bereiche = [[-2000, 2000]]
+
+# Uhr setzen: FC16 ab `start`, sechs Register in dieser Reihenfolge (Ortszeit des Pi). Zuerst ohne Entsperren versuchen; lehnt das Gerät mit einer Ausnahme ab,
+# einmal entsperren (FC6, `register` = `wert`) und einmal wiederholen. `limit_schluessel` sind die Einträge in der Register-Liste oben (Zählung, Tageslimit).
+[schreiben.uhr]
+fc = 16
+start = 0x0000
+felder = ["sekunde", "minute", "stunde", "tag", "monat", "jahr_2"]
+limit_schluessel = "0x0000"
+lesen_start = 0x0085           # die Uhr des Hybrid ist lesbar (FC3 0x0085 bis 0x008A)
+
+[schreiben.entsperren]
+fc = 6
+register = 0x0000
+wert = 6868
+limit_schluessel = "0x10000"

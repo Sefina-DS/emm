@@ -1,0 +1,17 @@
+[Unit]
+Description=EMM Web-Oberfläche (nur Anzeige)
+After=local-fs.target network-online.target
+
+[Service]
+User=emm
+UMask=0002
+WorkingDirectory=/opt/emm
+ExecStart=/usr/bin/python3 -m emm gui --port 80
+Restart=always
+RestartSec=10
+Nice=10
+AmbientCapabilities=CAP_NET_BIND_SERVICE
+SyslogIdentifier=emm-gui
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,10 @@
+[Unit]
+Description=Taeglich um 03:30 die Uhr der Wechselrichter stellen
+
+[Timer]
+OnCalendar=*-*-* 03:30:00
+Persistent=false
+AccuracySec=1s
+
+[Install]
+WantedBy=timers.target

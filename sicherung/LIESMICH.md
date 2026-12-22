@@ -1,0 +1,21 @@
+# EMM-Sicherung
+
+**Zweck:** Schiebt die Daten einer Anlage täglich auf eine Synology-NAS (File Station Web-API). Das Skript `emm_sicherung.py` ist der Dienst `emm-sicherung`, der Code liegt im Paket (`emm/betrieb/sicherung.py`, `sicherung_konfig.py`).
+Andere Ziele (Netzlaufwerk, S3, SFTP) gibt es nicht. Wer eines braucht, ergänzt in `sicherung.py` eine eigene Klasse mit denselben Methoden wie `Nas` (Ordner anlegen, Datei hochladen, Größe prüfen); gebaut ist das nicht.
+
+## Konfiguration (Oberfläche: Einstellungen, Reiter „Sicherung“)
+* Datei `/etc/emm/sicherung.json`: Anlagen-ID (Unterordner auf der NAS, je Installation eine eigene), Uhrzeit (Vorgabe 04:00, bei Fehlschlag alle 30 min neu), Ordner (`poll,bericht,konfig`), Datenpfad.
+* NAS: entweder **QuickConnect-ID** (Systemsteuerung, Externer Zugang, QuickConnect) oder eine **eigene Adresse** (`https://name:5001`); Benutzer, Zielordner (gemeinsamer Ordner mit Unterordner), Zertifikat prüfen (nur ausschalten bei selbst signiertem Zertifikat).
+* Die Vorgaben für Benutzer (`emm-standart`) und Zielordner (`/EMM-Sicherung/EMM-Standart`) sind die Standardwerte der Entwicklerin oder des Entwicklers; wer eine eigene NAS hat, trägt in der Oberfläche eigene Werte ein.
+* Das **Passwort** steht nie in dieser Datei, sondern allein in `/etc/emm/zugang.json` (Rechte 600, außerhalb des Datenordners, wird nie angezeigt, protokolliert oder mitgesichert). Es wird in der Oberfläche eingegeben.
+* Ein Tester für die Verbindung („Verbindung testen“) legt `_verbindungstest.txt` im Ziel an.
+
+## Dateien
+`/etc/emm/sicherung.json`, `/etc/emm/zugang.json`, Zustand `/var/lib/emm-sicherung/zustand.json` (Rückmeldung an Oberfläche, Tagesbericht und Watchdog), Sofort-Auslöser `/var/lib/emm-sicherung/jetzt`.
+Auf der NAS: `<Zielordner>/<Anlagen-ID>/{poll,bericht,konfig}/…`; unveränderte Dateien werden nicht erneut übertragen, abgeschlossene Tagesdateien (auch `.gz`) nach Größenvergleich übersprungen.
+
+## Rückweg
+`sudo systemctl disable --now emm-sicherung`. Auf der NAS bleibt alles liegen, es wird nie etwas dort gelöscht. Die Sicherung ist im Auslieferungsstand **nicht aktiv**: Sie wird erst durch „Sicherung aktiv“ in der Oberfläche wirksam und braucht den Dienst (`systemctl enable --now emm-sicherung`).
+
+## Prüfung
+`regler/tests/test_sicherung.py` läuft gegen eine Attrappe der File Station; es gibt keinen Netzzugriff in den Tests.

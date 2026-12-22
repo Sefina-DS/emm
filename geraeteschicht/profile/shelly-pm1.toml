@@ -1,0 +1,59 @@
+# Geräteprofil Shelly Messgerät ohne Schalter (zum Beispiel Plus PM Mini, Mini PM Gen3; Komponente "pm1"). Geräte-Schicht, 2026-12-06. Nur LESEN.
+# NICHT am Gerät geprüft (an der Referenzanlage gibt es kein solches Gerät), Felder nach der Herstellerdokumentation von `PM1.GetStatus`.
+# Eignet sich zum Messen des Ausgangs eines Mikro-Wechselrichters (Balkonkraftwerk). Welches Vorzeichen die Erzeugung hat, muss am echten Gerät
+# bestätigt werden (`vorzeichen_unbestaetigt`).
+
+[profil]
+name = "shelly-pm1"
+art = "messgeraet"
+protokoll = "shelly-rpc-http"
+nur_lesen = true
+vorzeichen_unbestaetigt = true
+
+[erkennung]
+komponente = "pm1"
+pflichtfeld = "apower"
+
+[[modell]]
+id = "SNPM-001PCEU16"
+name = "Shelly Plus PM Mini"
+geprueft = false
+
+[[modell]]
+id = "S3PM-001PCEU16"
+name = "Shelly PM Mini Gen3"
+geprueft = false
+
+[[komponente]]
+typ = "pm1"
+abfrage = "PM1.GetStatus"
+
+  [[komponente.feld]]
+  messpunkt = "leistung_w"
+  pfad = "apower"
+  einheit = "W"
+
+  [[komponente.feld]]
+  messpunkt = "spannung_v"
+  pfad = "voltage"
+  einheit = "V"
+
+  [[komponente.feld]]
+  messpunkt = "strom_a"
+  pfad = "current"
+  einheit = "A"
+
+  [[komponente.feld]]
+  messpunkt = "frequenz_hz"
+  pfad = "freq"
+  einheit = "Hz"
+
+  [[komponente.feld]]
+  messpunkt = "bezug_wh"
+  pfad = "aenergy.total"
+  einheit = "Wh"
+
+  [[komponente.feld]]
+  messpunkt = "rueckspeisung_wh"
+  pfad = "ret_aenergy.total"
+  einheit = "Wh"

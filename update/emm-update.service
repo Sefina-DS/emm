@@ -1,0 +1,13 @@
+[Unit]
+Description=EMM: Aktualisierung (prüfen, einspielen, zurückrollen)
+After=local-fs.target
+
+[Service]
+Type=simple
+ExecStart=/usr/bin/python3 /opt/emm-update/emm_update_dienst.py
+Restart=always
+RestartSec=5
+# Läuft als root: Das Einspielen ersetzt Code und Units und startet Dienste neu. Die Oberfläche (Benutzer emm) schreibt nur Anforderungen nach /var/lib/emm-update/gui.
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,16 @@
+[Unit]
+Description=EMM PV-Prognose (Wetterabruf alle 3 Stunden, Aufzeichnung, Abgleich mit dem Ertrag)
+After=local-fs.target network-online.target
+
+[Service]
+User=emm
+UMask=0002
+WorkingDirectory=/opt/emm
+ExecStart=/usr/bin/python3 -m emm prognose
+Restart=always
+RestartSec=30
+Nice=10
+SyslogIdentifier=emm-prognose
+
+[Install]
+WantedBy=multi-user.target

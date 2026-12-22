@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>EMM: Anmelden</title>
+<link rel="icon" href="/favicon.ico">
+<style>
+:root { --grund: #f3f5f8; --karte: #fff; --text: #1d2733; --leise: #667488; --linie: #e1e6ed; --haus: #2563eb; --warn: #b42318; color-scheme: light; }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) { --grund: #10151c; --karte: #18202a; --text: #e6ebf2; --leise: #93a1b5; --linie: #2a3442; --haus: #3b82f6; --warn: #f97066; color-scheme: dark; } }
+:root[data-theme="dark"] { --grund: #10151c; --karte: #18202a; --text: #e6ebf2; --leise: #93a1b5; --linie: #2a3442; --haus: #3b82f6; --warn: #f97066; color-scheme: dark; }
+body { margin: 0; background: var(--grund); color: var(--text); font: 16px system-ui, sans-serif; display: grid; min-height: 100vh; place-items: center; }
+form { background: var(--karte); border: 1px solid var(--linie); border-radius: 14px; padding: 24px; width: min(320px, 86vw); display: grid; gap: 10px; }
+h1 { font-size: 1.3rem; margin: 0; }
+input { font: inherit; padding: 8px 10px; border: 1px solid var(--linie); border-radius: 8px; background: var(--karte); color: var(--text); }
+button { font: inherit; padding: 9px; border: 0; border-radius: 8px; background: var(--haus); color: #fff; cursor: pointer; }
+p { margin: 0; color: var(--leise); font-size: .9rem; }
+#meldung { color: var(--warn); min-height: 1.2em; }
+a { color: var(--haus); }
+</style>
+<script>try{var t=localStorage.getItem("thema");if(t)document.documentElement.setAttribute("data-theme",t);}catch(e){}</script>
+</head>
+<body>
+<form id="formular">
+  <h1>Anmelden</h1>
+  <p>Ansehen geht ohne Anmeldung. Zum Einstellen und Schalten bitte anmelden.</p>
+  <label for="benutzer">Benutzer</label>
+  <input id="benutzer" name="username" autocomplete="username" required>
+  <label for="passwort">Passwort</label>
+  <input id="passwort" name="password" type="password" autocomplete="current-password" required>
+  <label><input id="bleiben" type="checkbox" checked> Angemeldet bleiben</label>
+  <button type="submit">Anmelden</button>
+  <p id="meldung" role="alert"></p>
+  <p><a href="/">Zurück zur Übersicht</a></p>
+</form>
+<script>
+(function () {
+  var ziel = /[?&]weiter=(geraete|netzbetreiber|informationen|einstellungen)\b/.exec(location.search);
+  document.getElementById("formular").onsubmit = function (e) {
+    e.preventDefault();
+    var m = document.getElementById("meldung");
+    m.textContent = "";
+    fetch("/api/anmeldung", { method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ benutzer: document.getElementById("benutzer").value, passwort: document.getElementById("passwort").value, bleiben: document.getElementById("bleiben").checked }) })
+      .then(function (r) { return r.json(); })
+      .then(function (d) {
+        if (d.fehler) { m.textContent = d.fehler; return; }
+        location.replace((ziel ? "/" + ziel[1] : "/einstellungen") + location.hash);
+      })
+      .catch(function () { m.textContent = "Die Oberfläche antwortet nicht."; });
+  };
+})();
+</script>
+</body>
+</html>

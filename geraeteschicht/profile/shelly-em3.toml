@@ -1,0 +1,63 @@
+# Geräteprofil Shelly Drehstromzähler (Pro 3EM; Komponente "em", drei Phasen a, b, c). Geräte-Schicht, 2026-12-06. Nur LESEN (`EM.GetStatus`).
+# NICHT am Gerät geprüft (an der Referenzanlage gibt es keinen), Felder nach der Herstellerdokumentation. Als Netzzähler denkbar (Kandidat in den Einstellungen),
+# dafür muss zuerst das Vorzeichen (Bezug oder Einspeisung positiv) am echten Gerät bestätigt werden (`vorzeichen_unbestaetigt`).
+
+[profil]
+name = "shelly-em3"
+art = "zaehler-3-phasen"
+protokoll = "shelly-rpc-http"
+nur_lesen = true
+vorzeichen_unbestaetigt = true
+
+[erkennung]
+komponente = "em"
+pflichtfeld = "total_act_power"
+
+[[modell]]
+id = "SPEM-003CEBEU"
+name = "Shelly Pro 3EM"
+geprueft = false
+
+[[komponente]]
+typ = "em"
+abfrage = "EM.GetStatus"
+
+  [[komponente.feld]]
+  messpunkt = "leistung_w"
+  pfad = "total_act_power"
+  einheit = "W"
+
+  [[komponente.feld]]
+  messpunkt = "leistung_l1_w"
+  pfad = "a_act_power"
+  einheit = "W"
+
+  [[komponente.feld]]
+  messpunkt = "leistung_l2_w"
+  pfad = "b_act_power"
+  einheit = "W"
+
+  [[komponente.feld]]
+  messpunkt = "leistung_l3_w"
+  pfad = "c_act_power"
+  einheit = "W"
+
+  [[komponente.feld]]
+  messpunkt = "spannung_l1_v"
+  pfad = "a_voltage"
+  einheit = "V"
+
+  [[komponente.feld]]
+  messpunkt = "spannung_l2_v"
+  pfad = "b_voltage"
+  einheit = "V"
+
+  [[komponente.feld]]
+  messpunkt = "spannung_l3_v"
+  pfad = "c_voltage"
+  einheit = "V"
+
+  [[komponente.feld]]
+  messpunkt = "frequenz_hz"
+  pfad = "a_freq"
+  einheit = "Hz"

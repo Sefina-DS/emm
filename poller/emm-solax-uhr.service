@@ -1,0 +1,12 @@
+[Unit]
+Description=Uhr von Hybrid, PRO und MIC auf die Ortszeit des Pi stellen (taeglich, nur mit NTP-Sync)
+After=time-sync.target network-online.target
+Wants=time-sync.target
+
+[Service]
+Type=oneshot
+User=emm
+UMask=0002
+WorkingDirectory=/opt/emm-poller
+ExecStart=/usr/bin/python3 /opt/emm-poller/uhr_taeglich.py --go
+TimeoutStartSec=300

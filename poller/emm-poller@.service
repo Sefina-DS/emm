@@ -1,0 +1,31 @@
+# Nur lesender RS485-Abfrager (FC3/FC4), eine Instanz je Wechselrichter.
+# Installation auf dem Pi:
+#   sudo mkdir -p /opt/emm-poller /etc/emm/poller /mnt/emmdata/data/poll
+#   sudo cp rs485_poller.py /opt/emm-poller/ && sudo chown emm:emm /mnt/emmdata/data/poll
+#   sudo cp emm-poller@.service /etc/systemd/system/
+#   # je Instanz eine Datei /etc/emm/poller/<name>.env, zum Beispiel hybrid.env:
+#   #   PORT=/dev/ttyUSB1
+#   #   BAUD=19200
+#   #   SATZ=hybrid
+#   sudo systemctl daemon-reload && sudo systemctl enable --now emm-poller@hybrid
+# Es darf nur ein Master auf der Leitung abfragen (DataHub-Port deaktiviert, Mitschnitt-Dienst dieses Ports gestoppt).
+[Unit]
+Description=Nur lesender RS485-Abfrager (%i)
+After=local-fs.target
+RequiresMountsFor=/mnt/emmdata
+
+[Service]
+User=emm
+UMask=0002
+Group=dialout
+EnvironmentFile=/etc/emm/poller/%i.env
+ExecStart=/usr/bin/python3 /opt/emm-poller/rs485_poller.py --port ${PORT} --baud ${BAUD} --set ${SATZ} --interval 10 --out /mnt/emmdata/data/poll
+Restart=always
+RestartSec=3
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+ReadWritePaths=/mnt/emmdata/data
+
+[Install]
+WantedBy=multi-user.target

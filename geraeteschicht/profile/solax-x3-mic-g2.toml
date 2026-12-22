@@ -1,0 +1,255 @@
+# Geräteprofil SolaX X3-MIC-G2 (5 kW, nur PV, Referenzanlage). Geräte-Schicht, 2026-12-06. Nur LESEN, das Gerät wird nie beschrieben.
+# Die Blöcke sind die, die der DataHub zyklisch liest (Mitschnitt 2026-12-05) plus der Messblock ab 0x0400 (seit 2026-12-06); sie werden roh aufgezeichnet.
+# Beschrieben sind nur die gebrauchten Register:
+#  * AC- und PV-Leistung: FC4 0xF01F, Wert 78 und Wert 15 (Abweichung gegen den Dongle im Tagesmittel 2,4 W; bestätigt).
+#  * Messblock FC4 0x0400: PV-Spannung 1, Netzspannungen, Frequenz, Phasenströme, Leistungen (Register laut `REGISTER_VERIFIZIERT.md`, hier am 2026-12-06 tagsüber gegen den Zähler geprüft).
+# PHASEN: Die Spannungen heißen hier nach den Phasen des GERÄTS (`ac_u_l1_v` ...). An der Referenzanlage ist der MIC gegenüber dem Zähler gedreht: Gerät L1 = Zähler L3,
+# Gerät L2 = Zähler L1, Gerät L3 = Zähler L2 (mittlere Abweichung dann 0,5 V, ohne Drehung bis 10 V). Diese Zuordnung gehört in die Standort-Konfiguration, nicht in das Profil.
+
+[profil]
+name = "solax-x3-mic-g2"
+art = "wechselrichter"
+protokoll = "modbus-rtu"
+standard_baud = 9600
+online_schwelle_s = 45
+nur_fc = [3, 4]
+
+[[block]]
+name = "fc3_0347"
+fc = 3
+start = 0x0347
+anzahl = 1
+kodierung = "uint16"
+
+[[block]]
+name = "fc3_034f"
+fc = 3
+start = 0x034F
+anzahl = 1
+kodierung = "uint16"
+
+[[block]]
+name = "fc3_0352"
+fc = 3
+start = 0x0352
+anzahl = 2
+kodierung = "uint16"
+
+[[block]]
+name = "fc3_0366"
+fc = 3
+start = 0x0366
+anzahl = 1
+kodierung = "uint16"
+
+[[block]]
+name = "fc4_f000"
+fc = 4
+start = 0xF000
+anzahl = 21
+kodierung = "uint16"
+
+[[block]]
+name = "fc4_f01e"
+fc = 4
+start = 0xF01E
+anzahl = 1
+kodierung = "uint16"
+
+[[block]]
+name = "fc4_f01f"
+fc = 4
+start = 0xF01F
+anzahl = 100
+kodierung = "uint16"
+
+  [[block.feld]]
+  messpunkt = "ac_w"
+  index = 78
+  kodierung_feld = "int16"
+  faktor = 1.0
+  einheit = "W"
+  status = "bestätigt"
+  runden = 0
+  begrenze_min = 0.0                # negative Werte (Nachtverbrauch) zählen als 0
+
+  [[block.feld]]
+  messpunkt = "pv_w"
+  index = 15
+  kodierung_feld = "int16"
+  faktor = 1.0
+  einheit = "W"
+  status = "bestätigt"
+  runden = 0
+  begrenze_min = 0.0
+
+[[block]]
+name = "fc4_0400"
+fc = 4
+start = 0x0400
+anzahl = 24
+kodierung = "uint16"
+
+  [[block.feld]]
+  messpunkt = "pv_u_1_v"
+  index = 0
+  faktor = 0.1
+  einheit = "V"
+  status = "bestätigt"
+  runden = 1
+
+  [[block.feld]]
+  messpunkt = "ac_u_l1_v"
+  index = 4
+  faktor = 0.1
+  einheit = "V"
+  status = "bestätigt"
+  runden = 1
+
+  [[block.feld]]
+  messpunkt = "ac_u_l2_v"
+  index = 5
+  faktor = 0.1
+  einheit = "V"
+  status = "bestätigt"
+  runden = 1
+
+  [[block.feld]]
+  messpunkt = "ac_u_l3_v"
+  index = 6
+  faktor = 0.1
+  einheit = "V"
+  status = "bestätigt"
+  runden = 1
+
+  [[block.feld]]
+  messpunkt = "ac_f_l1_hz"
+  index = 7
+  faktor = 0.01
+  einheit = "Hz"
+  status = "plausibel"
+  runden = 2
+
+  [[block.feld]]
+  messpunkt = "ac_f_l2_hz"
+  index = 8
+  faktor = 0.01
+  einheit = "Hz"
+  status = "plausibel"
+  runden = 2
+
+  [[block.feld]]
+  messpunkt = "ac_f_l3_hz"
+  index = 9
+  faktor = 0.01
+  einheit = "Hz"
+  status = "plausibel"
+  runden = 2
+
+  [[block.feld]]
+  messpunkt = "ac_i_l1_a"
+  index = 10
+  faktor = 0.1
+  einheit = "A"
+  status = "plausibel"
+  runden = 1
+
+  [[block.feld]]
+  messpunkt = "ac_i_l2_a"
+  index = 11
+  faktor = 0.1
+  einheit = "A"
+  status = "plausibel"
+  runden = 1
+
+  [[block.feld]]
+  messpunkt = "ac_i_l3_a"
+  index = 12
+  faktor = 0.1
+  einheit = "A"
+  status = "plausibel"
+  runden = 1
+
+  [[block.feld]]
+  messpunkt = "ac_gesamt_w"
+  index = 14
+  kodierung_feld = "int16"
+  faktor = 1.0
+  einheit = "W"
+  status = "bestätigt"
+  runden = 0
+
+  [[block.feld]]
+  messpunkt = "ac_l1_w"
+  index = 16
+  kodierung_feld = "int16"
+  faktor = 1.0
+  einheit = "W"
+  status = "plausibel"
+  runden = 0
+
+  [[block.feld]]
+  messpunkt = "ac_l2_w"
+  index = 17
+  kodierung_feld = "int16"
+  faktor = 1.0
+  einheit = "W"
+  status = "plausibel"
+  runden = 0
+
+  [[block.feld]]
+  messpunkt = "ac_l3_w"
+  index = 18
+  kodierung_feld = "int16"
+  faktor = 1.0
+  einheit = "W"
+  status = "plausibel"
+  runden = 0
+
+[[block]]
+name = "fc3_0300_kennung"
+fc = 3
+start = 0x0300
+anzahl = 21
+kodierung = "uint16"                     # Text: Seriennummer (14 Zeichen), Hersteller, Modul; nur roh aufgezeichnet (enthält die Seriennummer)
+
+[[block]]
+name = "fc3_034e"
+fc = 3
+start = 0x034E
+anzahl = 1
+kodierung = "uint16"
+
+  [[block.feld]]
+  messpunkt = "maschinentyp"
+  index = 0
+  kodierung_feld = "uint8_lo"
+  faktor = 1.0
+  einheit = ""
+  status = "bestätigt"                   # MIC-Protokoll V4.0 "PowerType"; gelesen über den Dongle am 2026-12-06: 3 (5-kW-MIC)
+  runden = 0
+
+  [[block.feld]]
+  messpunkt = "nennleistung_w"
+  index = 0
+  kodierung_feld = "uint8_lo"
+  faktor = 1.0
+  einheit = "W"
+  status = "bestätigt"
+  runden = 0
+  abbildung = {"1" = 3000, "2" = 4000, "3" = 5000, "4" = 6000, "5" = 8000, "6" = 10000, "7" = 12000, "8" = 15000, "21" = 10000, "22" = 5000, "23" = 6000, "24" = 8000, "28" = 10000}      # Maschinentyp -> Nennleistung der MIC-Typen laut Protokoll V4.0
+
+
+# Geräteerkennung (Entwurf, nur offline getestet, `erkennung.py`; nichts davon sendet im Betrieb). Die Sonde ist eine reine Leseanfrage (FC3, Seriennummer ab Register 0x0300).
+[erkennung]
+vertrauen = "seriennummer"
+
+[[erkennung.sonde]]
+fc = 3
+start = 0x0300
+anzahl = 6
+kodierung = "uint16"
+
+  [[erkennung.sonde.regel]]
+  art = "text_beginnt_mit"
+  werte = ["MC"]               # Seriennummer beginnt mit MC (über den Dongle am 2026-12-06 gelesen: MC20…; am RS485 noch nicht aufgezeichnet)

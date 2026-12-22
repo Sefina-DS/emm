@@ -1,0 +1,23 @@
+[Unit]
+Description=EMM Kommunikator (%i), eine Verbindung, Lesen
+After=local-fs.target
+RequiresMountsFor=/mnt/emmdata
+
+[Service]
+User=emm
+UMask=0002
+Group=dialout
+WorkingDirectory=/opt/emm
+RuntimeDirectory=emm/kommunikator/%i
+# Erst starten, wenn die Uhr per NTP stimmt (der Pi hat keine Echtzeituhr); nach höchstens 120 s trotzdem starten (wie der Abfrager).
+ExecStartPre=/bin/sh -c "for i in $(seq 1 60); do [ \"$(timedatectl show -p NTPSynchronized --value)\" = yes ] && exit 0; sleep 2; done; exit 0"
+ExecStart=/usr/bin/python3 -m emm kommunikator --konfig /etc/emm/kommunikator/%i.toml --out /mnt/emmdata/data/poll
+Restart=always
+RestartSec=3
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+ReadWritePaths=/mnt/emmdata/data
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,498 @@
+# Geräteprofil SolaX X3-Hybrid G4 (8 kW, Referenzanlage, mit Batterie). Geräte-Schicht, 2026-12-06. Nur LESEN, das Gerät wird nie beschrieben.
+# Die Blöcke sind genau die des bisherigen Abfragers `hybrid`: eigene Messblöcke, die zyklisch vom DataHub gelesenen Blöcke und die Uhr (FC3 0x0085);
+# sie werden roh aufgezeichnet. Beschrieben (mit Messpunkten) sind nur die Register, die der Regler und die Anzeigen brauchen:
+#  * 0x0000: AC-Leistung (Index 2, mit Vorzeichen), Betriebsart (9), PV1/PV2-Leistung (10/11)
+#  * 0x0014: Akku (Leistung mit Vorzeichen Index 2, SOC Index 8, Spannung roh Index 0, BMS-Zustand Index 3)
+#  * 0x0040: sechs Fehlerregister (Index 0 bis 5; irgendeines ungleich 0 = Fehler)
+#  * 0x0082: Netzmessung (CT), drei 32-Bit-Werte L1 bis L3, niederwertiges Register zuerst
+#  * 0x00C9: Netzspannungen roh (Index 0 bis 3); nur "irgendeine größer 0" = Netz vorhanden, die Zuordnung zu L1 bis L3 ist nicht bestätigt
+# Die Funktionen des Reglers (Messung, Netz vorhanden, Akku vorhanden) rechnen aus diesen Messpunkten; die Regeln dafür stehen im Code, nicht im Profil.
+
+[profil]
+name = "solax-x3-hybrid-g4"
+art = "wechselrichter"
+protokoll = "modbus-rtu"
+standard_baud = 19200
+online_schwelle_s = 45
+nur_fc = [3, 4]
+
+[[block]]
+name = "fc4_0000"
+fc = 4
+start = 0x0000
+anzahl = 12
+kodierung = "uint16"
+
+  [[block.feld]]
+  messpunkt = "hybrid_ac_w"
+  index = 2
+  kodierung_feld = "int16"
+  faktor = 1.0
+  einheit = "W"
+  status = "bestätigt"
+  runden = 0
+
+  [[block.feld]]
+  messpunkt = "hybrid_runmode"
+  index = 9
+  faktor = 1.0
+  einheit = ""
+  status = "bestätigt"
+  runden = 0
+
+  [[block.feld]]
+  messpunkt = "hybrid_pv1_w"
+  index = 10
+  faktor = 1.0
+  einheit = "W"
+  status = "bestätigt"
+  runden = 0
+
+  [[block.feld]]
+  messpunkt = "hybrid_pv2_w"
+  index = 11
+  faktor = 1.0
+  einheit = "W"
+  status = "bestätigt"
+  runden = 0
+
+[[block]]
+name = "fc4_0014"
+fc = 4
+start = 0x0014
+anzahl = 9
+kodierung = "uint16"
+
+  [[block.feld]]
+  messpunkt = "hybrid_akku_v_roh"
+  index = 0
+  faktor = 1.0
+  einheit = "0,1 V"
+  status = "plausibel"
+  runden = 0
+
+  [[block.feld]]
+  messpunkt = "hybrid_bat_w"
+  index = 2
+  kodierung_feld = "int16"
+  faktor = 1.0
+  einheit = "W"
+  status = "bestätigt"
+  runden = 0
+
+  [[block.feld]]
+  messpunkt = "hybrid_bms_roh"
+  index = 3
+  faktor = 1.0
+  einheit = ""
+  status = "plausibel"
+  runden = 0
+
+  [[block.feld]]
+  messpunkt = "hybrid_soc"
+  index = 8
+  faktor = 1.0
+  einheit = "%"
+  status = "bestätigt"
+  runden = 0
+
+[[block]]
+name = "fc4_0040"
+fc = 4
+start = 0x0040
+anzahl = 8
+kodierung = "uint16"
+
+  [[block.feld]]
+  messpunkt = "hybrid_fehler_0"
+  index = 0
+  faktor = 1.0
+  einheit = ""
+  status = "plausibel"
+  runden = 0
+
+  [[block.feld]]
+  messpunkt = "hybrid_fehler_1"
+  index = 1
+  faktor = 1.0
+  einheit = ""
+  status = "plausibel"
+  runden = 0
+
+  [[block.feld]]
+  messpunkt = "hybrid_fehler_2"
+  index = 2
+  faktor = 1.0
+  einheit = ""
+  status = "plausibel"
+  runden = 0
+
+  [[block.feld]]
+  messpunkt = "hybrid_fehler_3"
+  index = 3
+  faktor = 1.0
+  einheit = ""
+  status = "plausibel"
+  runden = 0
+
+  [[block.feld]]
+  messpunkt = "hybrid_fehler_4"
+  index = 4
+  faktor = 1.0
+  einheit = ""
+  status = "plausibel"
+  runden = 0
+
+  [[block.feld]]
+  messpunkt = "hybrid_fehler_5"
+  index = 5
+  faktor = 1.0
+  einheit = ""
+  status = "plausibel"
+  runden = 0
+
+[[block]]
+name = "fc4_0048_n4"
+fc = 4
+start = 0x0048
+anzahl = 4
+kodierung = "uint16"
+
+[[block]]
+name = "fc4_0052"
+fc = 4
+start = 0x0052
+anzahl = 2
+kodierung = "uint16"
+
+[[block]]
+name = "fc4_0082"
+fc = 4
+start = 0x0082
+anzahl = 6
+kodierung = "uint16"
+
+  [[block.feld]]
+  messpunkt = "hybrid_netz_l1_w"
+  index = 0
+  kodierung_feld = "int32_lw"
+  faktor = 1.0
+  einheit = "W"
+  status = "bestätigt"
+  runden = 0
+
+  [[block.feld]]
+  messpunkt = "hybrid_netz_l2_w"
+  index = 1
+  kodierung_feld = "int32_lw"
+  faktor = 1.0
+  einheit = "W"
+  status = "bestätigt"
+  runden = 0
+
+  [[block.feld]]
+  messpunkt = "hybrid_netz_l3_w"
+  index = 2
+  kodierung_feld = "int32_lw"
+  faktor = 1.0
+  einheit = "W"
+  status = "bestätigt"
+  runden = 0
+
+[[block]]
+name = "fc4_0094"
+fc = 4
+start = 0x0094
+anzahl = 2
+kodierung = "uint16"
+
+[[block]]
+name = "fc4_0098"
+fc = 4
+start = 0x0098
+anzahl = 4
+kodierung = "uint16"
+
+[[block]]
+name = "fc4_001d"
+fc = 4
+start = 0x001D
+anzahl = 6
+kodierung = "uint16"
+
+[[block]]
+name = "fc4_006a"
+fc = 4
+start = 0x006A
+anzahl = 12
+kodierung = "uint16"
+
+[[block]]
+name = "fc4_00b8"
+fc = 4
+start = 0x00B8
+anzahl = 2
+kodierung = "uint16"
+
+[[block]]
+name = "fc4_00c9"
+fc = 4
+start = 0x00C9
+anzahl = 8
+kodierung = "uint16"
+
+  [[block.feld]]
+  messpunkt = "hybrid_netz_u_roh_0"
+  index = 0
+  faktor = 1.0
+  einheit = ""
+  status = "plausibel"
+  runden = 0
+
+  [[block.feld]]
+  messpunkt = "hybrid_netz_u_roh_1"
+  index = 1
+  faktor = 1.0
+  einheit = ""
+  status = "plausibel"
+  runden = 0
+
+  [[block.feld]]
+  messpunkt = "hybrid_netz_u_roh_2"
+  index = 2
+  faktor = 1.0
+  einheit = ""
+  status = "plausibel"
+  runden = 0
+
+  [[block.feld]]
+  messpunkt = "hybrid_netz_u_roh_3"
+  index = 3
+  faktor = 1.0
+  einheit = ""
+  status = "plausibel"
+  runden = 0
+
+[[block]]
+name = "fc3_007d"
+fc = 3
+start = 0x007D
+anzahl = 8
+kodierung = "uint16"
+
+[[block]]
+name = "fc4_f000"
+fc = 4
+start = 0xF000
+anzahl = 21
+kodierung = "uint16"
+
+[[block]]
+name = "fc4_f01e"
+fc = 4
+start = 0xF01E
+anzahl = 1
+kodierung = "uint16"
+
+[[block]]
+name = "fc4_f01f"
+fc = 4
+start = 0xF01F
+anzahl = 120
+kodierung = "uint16"
+
+[[block]]
+name = "fc4_f097"
+fc = 4
+start = 0xF097
+anzahl = 120
+kodierung = "uint16"
+
+[[block]]
+name = "fc4_f10f"
+fc = 4
+start = 0xF10F
+anzahl = 60
+kodierung = "uint16"
+
+[[block]]
+name = "fc3_008b"
+fc = 3
+start = 0x008B
+anzahl = 1
+kodierung = "uint16"
+
+[[block]]
+name = "fc3_00da"
+fc = 3
+start = 0x00DA
+anzahl = 1
+kodierung = "uint16"
+
+[[block]]
+name = "fc3_0025"
+fc = 3
+start = 0x0025
+anzahl = 1
+kodierung = "uint16"
+
+[[block]]
+name = "fc3_0026"
+fc = 3
+start = 0x0026
+anzahl = 2
+kodierung = "uint16"
+
+[[block]]
+name = "fc4_00ca"
+fc = 4
+start = 0x00CA
+anzahl = 1
+kodierung = "uint16"
+
+[[block]]
+name = "fc4_00cb"
+fc = 4
+start = 0x00CB
+anzahl = 1
+kodierung = "uint16"
+
+[[block]]
+name = "fc4_00cc"
+fc = 4
+start = 0x00CC
+anzahl = 1
+kodierung = "uint16"
+
+[[block]]
+name = "fc4_00ce"
+fc = 4
+start = 0x00CE
+anzahl = 1
+kodierung = "uint16"
+
+[[block]]
+name = "fc4_00cf"
+fc = 4
+start = 0x00CF
+anzahl = 1
+kodierung = "uint16"
+
+[[block]]
+name = "fc4_00d0"
+fc = 4
+start = 0x00D0
+anzahl = 1
+kodierung = "uint16"
+
+[[block]]
+name = "fc4_0046"
+fc = 4
+start = 0x0046
+anzahl = 2
+kodierung = "uint16"
+
+[[block]]
+name = "fc4_00c0"
+fc = 4
+start = 0x00C0
+anzahl = 1
+kodierung = "uint16"
+
+[[block]]
+name = "fc4_00c4"
+fc = 4
+start = 0x00C4
+anzahl = 1
+kodierung = "uint16"
+
+[[block]]
+name = "fc4_00c8"
+fc = 4
+start = 0x00C8
+anzahl = 1
+kodierung = "uint16"
+
+[[block]]
+name = "fc4_0048_n64"
+fc = 4
+start = 0x0048
+anzahl = 64
+kodierung = "uint16"
+
+[[block]]
+name = "fc3_0085"
+fc = 3
+start = 0x0085
+anzahl = 6
+kodierung = "uint16"
+
+[[block]]
+name = "fc3_0000_kennung"
+fc = 3
+start = 0x0000
+anzahl = 21
+kodierung = "uint16"                     # Text: Seriennummer (14 Zeichen), Hersteller, Modul; nur roh aufgezeichnet (enthält die Seriennummer)
+
+[[block]]
+name = "fc3_00ba"
+fc = 3
+start = 0x00BA
+anzahl = 1
+kodierung = "uint16"
+
+  [[block.feld]]
+  messpunkt = "nennleistung_w"
+  index = 0
+  faktor = 1.0
+  einheit = "W"
+  status = "bestätigt"                   # Handbuch V3.29 "Inverter Power Type" (1 W); gelesen über den Dongle am 2026-12-06: Hybrid 8000, PRO 15000
+  runden = 0
+
+
+# Geräteerkennung (Entwurf, nur offline getestet, `erkennung.py`; nichts davon sendet im Betrieb). Die Sonde ist eine reine Leseanfrage (FC3, Seriennummer ab Register 0).
+[erkennung]
+vertrauen = "seriennummer"
+
+[[erkennung.sonde]]
+fc = 3
+start = 0x0000
+anzahl = 6
+kodierung = "uint16"
+
+  [[erkennung.sonde.regel]]
+  art = "text_beginnt_mit"
+  werte = ["H3"]               # Seriennummer beginnt mit H3 (über den Dongle am 2026-12-06 gelesen: H34A…; am RS485 noch nicht aufgezeichnet)
+
+# Einstellungen (ab 2026-12-17, nur Lesen): werden alle 60 s gelesen (alle_s), nicht in jeder Runde. Der Einstellungs-Wächter vergleicht sie.
+[[block]]
+name = "fc3_008c_einstellungen"
+fc = 3
+start = 0x008C
+anzahl = 11
+kodierung = "uint16"
+alle_s = 60
+
+[[block]]
+name = "fc3_00a0_einstellungen"
+fc = 3
+start = 0x00A0
+anzahl = 25
+kodierung = "uint16"
+alle_s = 60
+
+[[block]]
+name = "fc3_011e_einstellungen"
+fc = 3
+start = 0x011E
+anzahl = 2
+kodierung = "uint16"
+alle_s = 60
+
+[[block]]
+name = "fc3_016e_einstellungen"
+fc = 3
+start = 0x016E
+anzahl = 6
+kodierung = "uint16"
+alle_s = 60

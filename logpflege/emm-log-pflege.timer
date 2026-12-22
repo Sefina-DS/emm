@@ -1,0 +1,10 @@
+[Unit]
+Description=EMM Log-Pflege täglich kurz nach Mitternacht
+
+[Timer]
+OnCalendar=*-*-* 00:20:00
+Persistent=true
+RandomizedDelaySec=120
+
+[Install]
+WantedBy=timers.target

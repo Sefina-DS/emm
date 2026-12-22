@@ -1,0 +1,1 @@
+"""Weboberfläche (Seiten, Symbole, Bilder)."""

@@ -1,0 +1,25 @@
+# Beispielkonfiguration (alle Werte sind die Vorgaben, nur zum Ändern gedacht). Keine Geheimnisse hier eintragen.
+# Eigene Datei der Anlage: unter /etc/emm/konfig.toml ablegen (wird automatisch gelesen), oder Pfad über die Umgebungsvariable EMM_KONFIG
+# bzw. `python -m emm --konfig PFAD gui ...` angeben. Ist ein Pfad angegeben, aber die Datei fehlt, bricht der Start ab (keine stillen Vorgaben).
+# Adressen (host) und Schnittstellen (port) der Geräte gehören hierher, nicht in den Code. Beispieladressen: 192.0.2.x (Dokumentationsnetz).
+[regler]
+haupt_regler = "auto"          # "auto" (größtes geeignetes Gerät) oder ein Gerätename: "hybrid" | "pro"
+start_stabilitaet_s = 60       # Beobachtung nach dem Programmstart, bevor Rollen vergeben werden
+stabilitaet_s = 600            # so lange muss ein Gerät die Anforderungen erfüllen, bevor es Hauptregler werden darf
+pruefzeit_s = 60               # Prüfzeit nach einem Wechsel (bei Schwingen geht es zurück)
+ausfall_wartezeit_s = 30       # so lange muss der Hauptregler ausfallen, bevor ein Ersatz gewählt wird
+wechsel_bestaetigen = true     # Aufstieg eines größeren Geräts nur nach Bestätigung
+sperre_nach_rueckfall_s = 3600
+schwing_vorzeichenwechsel = 3
+schwing_fenster_s = 60
+schwing_min_w = 200
+
+# Geräte (nur nötig, wenn von den Vorgaben abgewichen wird)
+# [[geraet]]
+# name = "hybrid"
+# art = "hybrid"
+# nennleistung_w = 8000
+# kann_hauptregler = true
+# rueckfall_s = 15
+# min_vorgabe_w = -2000
+# max_vorgabe_w = 2000

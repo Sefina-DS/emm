@@ -1,0 +1,315 @@
+# Geräteprofil SolaX X3-HYB-G4 PRO (Referenzanlage, ohne Batterien). Geräte-Schicht, 2026-12-06. Nur LESEN, das Gerät wird nie beschrieben.
+# Die Blöcke sind genau die, die der DataHub zyklisch liest (Mitschnitt 2026-12-05) plus die Netzmessblöcke wie beim Hybrid; sie werden roh aufgezeichnet.
+# Beschrieben (mit Messpunkten) sind nur die Register, die im Betrieb gebraucht werden:
+#  * AC-Leistung: FC4 0xF01F, Wert Nr. 9 (Abweichung gegen den Dongle im Tagesmittel 3,6 W; bestätigt, `REGISTER_VERIFIZIERT.md`).
+#  * PRO hat kein Register für die PV-Leistung allein; als Näherung gilt die AC-Leistung (liegt im Mittel rund 33 W darunter), darum `pv_w` mit Status "abgeleitet".
+#  * Eigene Netzmessung (CT-Klemmen, FC4 0x0082, drei 32-Bit-Werte L1 bis L3): Vorzeichen wie vom Gerät gemeldet, am 2026-12-06 gegen den Zähler geprüft
+#    (Phasen und Vorzeichen stimmen, Betrag etwa 9 % höher); Status "plausibel".
+# NICHT beschrieben: Spannungen (Block 0xC9; Zuordnung zu L1 bis L3 nicht bestätigt), Tagesertrag und alles übrige.
+
+[profil]
+name = "solax-x3-hyb-g4-pro"
+art = "wechselrichter"
+protokoll = "modbus-rtu"
+standard_baud = 19200
+online_schwelle_s = 45
+nur_fc = [3, 4]
+
+[[block]]
+name = "fc3_007d"
+fc = 3
+start = 0x007D
+anzahl = 8
+kodierung = "uint16"
+
+[[block]]
+name = "fc3_008b"
+fc = 3
+start = 0x008B
+anzahl = 1
+kodierung = "uint16"
+
+[[block]]
+name = "fc3_00da"
+fc = 3
+start = 0x00DA
+anzahl = 1
+kodierung = "uint16"
+
+[[block]]
+name = "fc4_0026"
+fc = 4
+start = 0x0026
+anzahl = 2
+kodierung = "uint16"
+
+[[block]]
+name = "fc4_0046"
+fc = 4
+start = 0x0046
+anzahl = 2
+kodierung = "uint16"
+
+[[block]]
+name = "fc4_0048"
+fc = 4
+start = 0x0048
+anzahl = 64
+kodierung = "uint16"
+
+[[block]]
+name = "fc4_00c0"
+fc = 4
+start = 0x00C0
+anzahl = 1
+kodierung = "uint16"
+
+[[block]]
+name = "fc4_00c4"
+fc = 4
+start = 0x00C4
+anzahl = 1
+kodierung = "uint16"
+
+[[block]]
+name = "fc4_00c8"
+fc = 4
+start = 0x00C8
+anzahl = 1
+kodierung = "uint16"
+
+[[block]]
+name = "fc4_00ca"
+fc = 4
+start = 0x00CA
+anzahl = 1
+kodierung = "uint16"
+
+[[block]]
+name = "fc4_00cb"
+fc = 4
+start = 0x00CB
+anzahl = 1
+kodierung = "uint16"
+
+[[block]]
+name = "fc4_00cc"
+fc = 4
+start = 0x00CC
+anzahl = 1
+kodierung = "uint16"
+
+[[block]]
+name = "fc4_00ce"
+fc = 4
+start = 0x00CE
+anzahl = 1
+kodierung = "uint16"
+
+[[block]]
+name = "fc4_00cf"
+fc = 4
+start = 0x00CF
+anzahl = 1
+kodierung = "uint16"
+
+[[block]]
+name = "fc4_00d0"
+fc = 4
+start = 0x00D0
+anzahl = 1
+kodierung = "uint16"
+
+[[block]]
+name = "fc4_013a"
+fc = 4
+start = 0x013A
+anzahl = 2
+kodierung = "uint16"
+
+[[block]]
+name = "fc4_f000"
+fc = 4
+start = 0xF000
+anzahl = 21
+kodierung = "uint16"
+
+[[block]]
+name = "fc4_f01e"
+fc = 4
+start = 0xF01E
+anzahl = 1
+kodierung = "uint16"
+
+[[block]]
+name = "fc4_f01f"
+fc = 4
+start = 0xF01F
+anzahl = 120
+kodierung = "uint16"
+
+  [[block.feld]]
+  messpunkt = "ac_w"
+  index = 9
+  kodierung_feld = "int16"
+  faktor = 1.0
+  einheit = "W"
+  status = "bestätigt"
+  runden = 0
+  begrenze_min = 0.0                # negative Werte (Nachtverbrauch) zählen als 0
+
+  [[block.feld]]
+  messpunkt = "pv_w"
+  index = 9
+  kodierung_feld = "int16"
+  faktor = 1.0
+  einheit = "W"
+  status = "abgeleitet"
+  runden = 0
+  begrenze_min = 0.0
+
+[[block]]
+name = "fc4_f097"
+fc = 4
+start = 0xF097
+anzahl = 120
+kodierung = "uint16"
+
+[[block]]
+name = "fc4_f10f"
+fc = 4
+start = 0xF10F
+anzahl = 60
+kodierung = "uint16"
+
+[[block]]
+name = "fc4_0082"
+fc = 4
+start = 0x0082
+anzahl = 6
+kodierung = "uint16"
+
+  [[block.feld]]
+  messpunkt = "netz_ct_l1_w"
+  index = 0
+  kodierung_feld = "int32_lw"
+  faktor = 1.0
+  einheit = "W"
+  status = "plausibel"
+  runden = 0
+
+  [[block.feld]]
+  messpunkt = "netz_ct_l2_w"
+  index = 1
+  kodierung_feld = "int32_lw"
+  faktor = 1.0
+  einheit = "W"
+  status = "plausibel"
+  runden = 0
+
+  [[block.feld]]
+  messpunkt = "netz_ct_l3_w"
+  index = 2
+  kodierung_feld = "int32_lw"
+  faktor = 1.0
+  einheit = "W"
+  status = "plausibel"
+  runden = 0
+
+[[block]]
+name = "fc4_0094"
+fc = 4
+start = 0x0094
+anzahl = 2
+kodierung = "uint16"
+
+[[block]]
+name = "fc4_0098"
+fc = 4
+start = 0x0098
+anzahl = 4
+kodierung = "uint16"
+
+[[block]]
+name = "fc4_00b8"
+fc = 4
+start = 0x00B8
+anzahl = 2
+kodierung = "uint16"
+
+[[block]]
+name = "fc4_00c9"
+fc = 4
+start = 0x00C9
+anzahl = 8
+kodierung = "uint16"
+
+[[block]]
+name = "fc3_0000_kennung"
+fc = 3
+start = 0x0000
+anzahl = 21
+kodierung = "uint16"                     # Text: Seriennummer (14 Zeichen), Hersteller, Modul; nur roh aufgezeichnet (enthält die Seriennummer)
+
+[[block]]
+name = "fc3_00ba"
+fc = 3
+start = 0x00BA
+anzahl = 1
+kodierung = "uint16"
+
+  [[block.feld]]
+  messpunkt = "nennleistung_w"
+  index = 0
+  faktor = 1.0
+  einheit = "W"
+  status = "bestätigt"                   # Handbuch V3.29 "Inverter Power Type" (1 W); gelesen über den Dongle am 2026-12-06: Hybrid 8000, PRO 15000
+  runden = 0
+
+
+# Geräteerkennung (Entwurf, nur offline getestet, `erkennung.py`; nichts davon sendet im Betrieb). Die Sonde ist eine reine Leseanfrage (FC3, Seriennummer ab Register 0).
+[erkennung]
+vertrauen = "seriennummer"
+
+[[erkennung.sonde]]
+fc = 3
+start = 0x0000
+anzahl = 6
+kodierung = "uint16"
+
+  [[erkennung.sonde.regel]]
+  art = "text_beginnt_mit"
+  werte = ["10K"]               # Seriennummer beginnt mit 10K (X3-HYB-G4 PRO, aus der Uhr-Leseprobe am Gerät bestätigt)
+
+# Einstellungen (ab 2026-12-17, nur Lesen): werden alle 60 s gelesen (alle_s), nicht in jeder Runde. Der Einstellungs-Wächter vergleicht sie.
+[[block]]
+name = "fc3_008c_einstellungen"
+fc = 3
+start = 0x008C
+anzahl = 11
+kodierung = "uint16"
+alle_s = 60
+
+[[block]]
+name = "fc3_00a0_einstellungen"
+fc = 3
+start = 0x00A0
+anzahl = 25
+kodierung = "uint16"
+alle_s = 60
+
+[[block]]
+name = "fc3_011e_einstellungen"
+fc = 3
+start = 0x011E
+anzahl = 2
+kodierung = "uint16"
+alle_s = 60
+
+[[block]]
+name = "fc3_016e_einstellungen"
+fc = 3
+start = 0x016E
+anzahl = 6
+kodierung = "uint16"
+alle_s = 60

@@ -1,0 +1,323 @@
+# Geräteprofil CHINT DTSU666 (Netzzähler). Entwurf der Geräte-Schicht, Probe 2026-12-06. Nur LESEN, das Gerät wird nie beschrieben.
+# Quelle der Bedeutung: Handbuch (anleitungen/dtsu666_series.pdf) und Mitschnitt 2026-12-05; Zählerstände sind aus dem Verhalten abgeleitet.
+# Vorzeichen: Der Zähler meldet Leistung mit Bezug positiv; das einheitliche Modell hat Einspeisung positiv, darum faktor = -0.1 bei den Leistungen.
+
+[profil]
+name = "chint-dtsu666"
+art = "zaehler"
+protokoll = "modbus-rtu"
+standard_baud = 9600
+online_schwelle_s = 30
+nur_fc = [3, 4]
+
+[[block]]
+name = "messwerte"
+fc = 4
+start = 0x2000
+anzahl = 70
+kodierung = "float32_abcd"          # 35 Gleitkommawerte
+
+  [[block.feld]]
+  messpunkt = "netz_u_ab_v"
+  index = 0
+  faktor = 0.1
+  einheit = "V"
+  status = "bestätigt"
+  runden = 3
+
+  [[block.feld]]
+  messpunkt = "netz_u_bc_v"
+  index = 1
+  faktor = 0.1
+  einheit = "V"
+  status = "bestätigt"
+  runden = 3
+
+  [[block.feld]]
+  messpunkt = "netz_u_ca_v"
+  index = 2
+  faktor = 0.1
+  einheit = "V"
+  status = "bestätigt"
+  runden = 3
+
+  [[block.feld]]
+  messpunkt = "netz_u_l1_v"
+  index = 3
+  faktor = 0.1
+  einheit = "V"
+  status = "bestätigt"
+  runden = 3
+
+  [[block.feld]]
+  messpunkt = "netz_u_l2_v"
+  index = 4
+  faktor = 0.1
+  einheit = "V"
+  status = "bestätigt"
+  runden = 3
+
+  [[block.feld]]
+  messpunkt = "netz_u_l3_v"
+  index = 5
+  faktor = 0.1
+  einheit = "V"
+  status = "bestätigt"
+  runden = 3
+
+  [[block.feld]]
+  messpunkt = "netz_i_l1_a"
+  index = 6
+  faktor = 0.001
+  einheit = "A"
+  status = "bestätigt"
+  runden = 3
+
+  [[block.feld]]
+  messpunkt = "netz_i_l2_a"
+  index = 7
+  faktor = 0.001
+  einheit = "A"
+  status = "bestätigt"
+  runden = 3
+
+  [[block.feld]]
+  messpunkt = "netz_i_l3_a"
+  index = 8
+  faktor = 0.001
+  einheit = "A"
+  status = "bestätigt"
+  runden = 3
+
+  [[block.feld]]
+  messpunkt = "netz_w"
+  index = 9
+  faktor = -0.1
+  einheit = "W"
+  status = "bestätigt"
+  runden = 3
+
+  [[block.feld]]
+  messpunkt = "netz_l1_w"
+  index = 10
+  faktor = -0.1
+  einheit = "W"
+  status = "bestätigt"
+  runden = 3
+
+  [[block.feld]]
+  messpunkt = "netz_l2_w"
+  index = 11
+  faktor = -0.1
+  einheit = "W"
+  status = "bestätigt"
+  runden = 3
+
+  [[block.feld]]
+  messpunkt = "netz_l3_w"
+  index = 12
+  faktor = -0.1
+  einheit = "W"
+  status = "bestätigt"
+  runden = 3
+
+  [[block.feld]]
+  messpunkt = "netz_q_var"
+  index = 13
+  faktor = 0.1
+  einheit = "var"
+  status = "plausibel"
+  runden = 3
+
+  [[block.feld]]
+  messpunkt = "netz_q_l1_var"
+  index = 14
+  faktor = 0.1
+  einheit = "var"
+  status = "plausibel"
+  runden = 3
+
+  [[block.feld]]
+  messpunkt = "netz_q_l2_var"
+  index = 15
+  faktor = 0.1
+  einheit = "var"
+  status = "plausibel"
+  runden = 3
+
+  [[block.feld]]
+  messpunkt = "netz_q_l3_var"
+  index = 16
+  faktor = 0.1
+  einheit = "var"
+  status = "plausibel"
+  runden = 3
+
+  [[block.feld]]
+  messpunkt = "netz_s_va"
+  index = 17
+  faktor = 0.1
+  einheit = "VA"
+  status = "plausibel"
+  runden = 3
+
+  [[block.feld]]
+  messpunkt = "netz_s_l1_va"
+  index = 18
+  faktor = 0.1
+  einheit = "VA"
+  status = "plausibel"
+  runden = 3
+
+  [[block.feld]]
+  messpunkt = "netz_s_l2_va"
+  index = 19
+  faktor = 0.1
+  einheit = "VA"
+  status = "plausibel"
+  runden = 3
+
+  [[block.feld]]
+  messpunkt = "netz_s_l3_va"
+  index = 20
+  faktor = 0.1
+  einheit = "VA"
+  status = "plausibel"
+  runden = 3
+
+  [[block.feld]]
+  messpunkt = "netz_pf"
+  index = 21
+  faktor = 0.001
+  einheit = ""
+  status = "plausibel"
+  runden = 3
+
+  [[block.feld]]
+  messpunkt = "netz_pf_l1"
+  index = 22
+  faktor = 0.001
+  einheit = ""
+  status = "plausibel"
+  runden = 3
+
+  [[block.feld]]
+  messpunkt = "netz_pf_l2"
+  index = 23
+  faktor = 0.001
+  einheit = ""
+  status = "plausibel"
+  runden = 3
+
+  [[block.feld]]
+  messpunkt = "netz_pf_l3"
+  index = 24
+  faktor = 0.001
+  einheit = ""
+  status = "plausibel"
+  runden = 3
+
+  [[block.feld]]
+  messpunkt = "netz_f_hz"
+  index = 34
+  faktor = 0.01
+  einheit = "Hz"
+  status = "bestätigt"
+  runden = 2
+
+[[block]]
+name = "staende"
+fc = 4
+start = 0x101E
+anzahl = 12
+kodierung = "float32_abcd"          # 6 Gleitkommawerte
+alle_gueltig = true                 # liegt ein Wert außerhalb seiner Grenzen, gilt der ganze Block als Fehllesung
+# Zuordnung aus dem Verhalten am 2026-12-05 abgeleitet (nicht aus dem Handbuch).
+
+  [[block.feld]]
+  messpunkt = "zaehler_bezug_kwh"
+  index = 0
+  faktor = 1.0
+  einheit = "kWh"
+  status = "abgeleitet"
+  runden = 3
+  gueltig_min = 0.0
+  gueltig_max = 10000000.0
+
+  [[block.feld]]
+  messpunkt = "zaehler_bezug_l1_kwh"
+  index = 1
+  faktor = 1.0
+  einheit = "kWh"
+  status = "abgeleitet"
+  runden = 3
+  gueltig_min = 0.0
+  gueltig_max = 10000000.0
+
+  [[block.feld]]
+  messpunkt = "zaehler_bezug_l2_kwh"
+  index = 2
+  faktor = 1.0
+  einheit = "kWh"
+  status = "abgeleitet"
+  runden = 3
+  gueltig_min = 0.0
+  gueltig_max = 10000000.0
+
+  [[block.feld]]
+  messpunkt = "zaehler_bezug_l3_kwh"
+  index = 3
+  faktor = 1.0
+  einheit = "kWh"
+  status = "abgeleitet"
+  runden = 3
+  gueltig_min = 0.0
+  gueltig_max = 10000000.0
+
+  [[block.feld]]
+  messpunkt = "zaehler_bezug_summe_phasen_kwh"
+  index = 4
+  faktor = 1.0
+  einheit = "kWh"
+  status = "abgeleitet"
+  runden = 3
+  gueltig_min = 0.0
+  gueltig_max = 10000000.0
+
+  [[block.feld]]
+  messpunkt = "zaehler_einspeisung_kwh"
+  index = 5
+  faktor = 1.0
+  einheit = "kWh"
+  status = "abgeleitet"
+  runden = 3
+  gueltig_min = 0.0
+  gueltig_max = 10000000.0
+
+# Geräteerkennung (Entwurf, nur offline getestet, `erkennung.py`; nichts davon sendet im Betrieb). Die Sonde ist eine reine Leseanfrage (FC4, die drei Leiterspannungen).
+[erkennung]
+vertrauen = "plausibel"                  # der Zähler hat keine auslesbare Kennung; erkannt wird er an plausiblen Spannungswerten
+
+[[erkennung.sonde]]
+fc = 4
+start = 0x2000
+anzahl = 6
+kodierung = "float32_abcd"
+
+  [[erkennung.sonde.regel]]
+  art = "bereich"
+  index = 0
+  min = 3000.0                          # Einheit 0,1 V: 300 bis 450 V Außenleiterspannung
+  max = 4500.0
+
+  [[erkennung.sonde.regel]]
+  art = "bereich"
+  index = 1
+  min = 3000.0
+  max = 4500.0
+
+  [[erkennung.sonde.regel]]
+  art = "bereich"
+  index = 2
+  min = 3000.0
+  max = 4500.0

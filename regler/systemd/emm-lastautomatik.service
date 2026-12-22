@@ -1,0 +1,16 @@
+[Unit]
+Description=EMM Lastautomatik mit Treiber (Standard: Schattenbetrieb, schaltet nur bei aktiv=true und freigegebenen Lasten)
+After=local-fs.target network-online.target emm-gui.service
+
+[Service]
+User=emm
+UMask=0002
+WorkingDirectory=/opt/emm
+ExecStart=/usr/bin/python3 -m emm lasttreiber --takt 15
+Restart=always
+RestartSec=15
+Nice=10
+SyslogIdentifier=emm-lastautomatik
+
+[Install]
+WantedBy=multi-user.target

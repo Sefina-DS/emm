@@ -1,0 +1,14 @@
+[Unit]
+Description=Energy-Watchdog (Datentraeger, Netzwerk, Fernzugang: Stufen bis Neustart)
+After=network.target
+
+[Service]
+Type=notify
+NotifyAccess=main
+ExecStart=/usr/bin/python3 /opt/energy-watchdog/energy_watchdog.py
+WatchdogSec=180
+Restart=always
+RestartSec=10
+
+[Install]
+WantedBy=multi-user.target

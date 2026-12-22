@@ -1,0 +1,232 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="icon" href="/favicon.ico" sizes="any">
+<link rel="icon" type="image/png" sizes="32x32" href="/icon-32.png">
+<link rel="apple-touch-icon" href="/apple-touch-icon.png">
+<title>EMM, Netzbetreiber</title>
+<style>
+:root {
+  --bg: #f3f5f8; --karte: #ffffff; --text: #1b2430; --leise: #6a7685; --linie: #e1e6ed;
+  --haus: #3b82f6; --warn: #dc2626; --ok: #16a34a;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #0f141b; --karte: #19212b; --text: #e8edf3; --leise: #8c99a8; --linie: #2a3441;
+    --haus: #5b9bff; --warn: #f06060; --ok: #34d17a;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #0f141b; --karte: #19212b; --text: #e8edf3; --leise: #8c99a8; --linie: #2a3441;
+  --haus: #5b9bff; --warn: #f06060; --ok: #34d17a;
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--text); font: 16px/1.4 system-ui, -apple-system, "Segoe UI", sans-serif; }
+.seite { max-width: 1000px; margin: 0 auto; padding: 16px; }
+header { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 16px; }
+h1 { font-size: 1.25rem; margin: 0; font-weight: 650; }
+.kopfmarke { display: flex; align-items: center; gap: 12px; min-width: 0; }
+.kopfmarke a { display: block; line-height: 0; border-radius: 8px; }
+.kopfmarke img { height: 44px; width: auto; display: block; }
+h2 { font-size: 1rem; margin: 0 0 8px; }
+.karte { background: var(--karte); border: 1px solid var(--linie); border-radius: 14px; padding: 14px 16px; margin-bottom: 12px; }
+.leise { color: var(--leise); font-size: .85rem; }
+.fehler-text { color: var(--warn); }
+.marke { font-size: .72rem; padding: 2px 8px; border-radius: 99px; border: 1px solid var(--linie); color: var(--leise); font-weight: 400; margin-left: 6px; }
+.ereignis { font-size: .85rem; padding: 3px 0; border-top: 1px solid var(--linie); }
+.ereignis b.ein { color: var(--ok); } .ereignis b.aus { color: var(--warn); }
+.balken { display: flex; align-items: flex-end; gap: 3px; height: 90px; margin: 8px 0 2px; }
+.balken div { flex: 1; background: var(--haus); border-radius: 3px 3px 0 0; min-height: 1px; position: relative; opacity: .85; }
+.balken div span { position: absolute; bottom: -16px; left: 0; right: 0; text-align: center; font-size: .62rem; color: var(--leise); }
+.menue { display: flex; gap: 6px; margin: -4px 0 16px; border-bottom: 1px solid var(--linie); flex-wrap: wrap; }
+.menue a { padding: 8px 14px; color: var(--leise); text-decoration: none; font-size: .95rem; border-bottom: 2px solid transparent; margin-bottom: -1px; }
+.menue a.aktiv { color: var(--text); border-bottom-color: var(--haus); font-weight: 600; }
+.menue a:hover { color: var(--text); }
+.gross { font-size: 1.8rem; font-weight: 650; margin: 0; }
+table { border-collapse: collapse; width: 100%; font-size: .9rem; }
+th, td { text-align: left; padding: 5px 8px 5px 0; border-top: 1px solid var(--linie); vertical-align: top; }
+th { color: var(--leise); font-weight: 400; }
+.rollen { overflow-x: auto; }
+#eebus td { overflow-wrap: anywhere; }
+#eebus td:first-child { overflow-wrap: normal; width: 40%; }
+form { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 8px 12px; }
+label { display: flex; flex-direction: column; gap: 2px; font-size: .85rem; color: var(--leise); }
+input, select, button { font: inherit; padding: 6px 8px; border: 1px solid var(--linie); border-radius: 8px; background: var(--karte); color: var(--text); }
+button { cursor: pointer; }
+.emm-gast .nur-angemeldet { display: none !important; }
+[hidden] { display: none !important; }
+</style>
+<script>try{var t=localStorage.getItem("thema");if(t)document.documentElement.setAttribute("data-theme",t);}catch(e){}</script>
+</head>
+<body>
+<div class="seite">
+  <header>
+    <div class="kopfmarke"><a href="/" aria-label="EMM, zur Übersicht" title="EMM"><img src="/icon-192.png" width="44" height="44" alt="EMM"></a><h1>Netzbetreiber</h1></div>
+  </header>
+  <nav class="menue" aria-label="Menü"><a href="/">Übersicht</a><a href="/geraete">Geräte</a><a href="/netzbetreiber" class="aktiv">Netzbetreiber</a><a href="/informationen">Informationen</a><a href="/einstellungen">Einstellungen</a></nav>
+
+  <section class="karte"><h2>Jetzt <span class="marke">EMM rechnet nur mit, geschaltet wird noch nichts</span></h2>
+    <p class="gross" id="jetzt">lädt ...</p>
+    <div class="leise" id="jetzttext"></div>
+    <div id="hinweise"></div>
+  </section>
+
+  <section class="karte"><h2>Verbindung zur Steuerbox (EEBUS)</h2>
+    <div class="rollen"><table id="eebus"></table></div>
+    <div class="nur-angemeldet">
+      <h2 style="margin-top:14px">Steuerbox koppeln</h2>
+      <div id="qrbereich" hidden>
+        <p class="leise">Diesen Code liest der Messstellenbetreiber oder Installateur ein. Er enthält ein Geheimnis, also nicht weitergeben.</p>
+        <p><img id="qrbild" alt="QR-Code zum Koppeln" style="width:260px;max-width:100%;image-rendering:pixelated;background:#fff"></p>
+        <details><summary class="leise">Code als Text</summary><p id="qrtext" class="leise" style="overflow-wrap:anywhere"></p></details>
+      </div>
+      <p class="leise" id="qrfehlt" hidden>Den QR-Code legt der Dienst <code>emm-eebus</code> an, sobald er einmal gelaufen ist.</p>
+      <p class="leise" id="eigeneski" style="overflow-wrap:anywhere"></p>
+      <form id="skiform">
+        <label>Oder SKI der Steuerbox eintragen<input name="ski" required maxlength="80" autocomplete="off"></label>
+        <label>&nbsp;<button type="submit">SKI speichern</button></label>
+        <label>&nbsp;<button type="button" id="trennen">Steuerbox trennen</button></label>
+      </form>
+      <div class="fehler-text" id="kmeldung" role="status"></div>
+    </div>
+    <p class="leise">Ein- und Ausschalten des Empfangs folgt.</p>
+  </section>
+
+  <section class="karte"><h2>Betroffene Geräte</h2>
+    <div class="rollen"><table id="geraete"></table></div>
+    <div class="nur-angemeldet">
+      <h2 style="margin-top:14px" id="formtitel">Gerät hinzufügen</h2>
+      <form id="form">
+        <label>Name<input name="name" required maxlength="40"></label>
+        <label>Art<select name="kategorie"><option value="wallbox">Wallbox</option><option value="waermepumpe">Wärmepumpe</option><option value="kuehlung">Klimaanlage / Kühlung</option><option value="speicher">Speicher (Laden)</option><option value="sonstiges">Sonstiges</option></select></label>
+        <label>Fällt unter §14a<select name="steuve"><option value="ja">ja</option><option value="nein">nein</option></select></label>
+        <label>Anschlussleistung (W)<input name="anschluss_w" type="number" min="1" required></label>
+        <label>So lässt es sich stellen<select name="stellweg"><option value="ein_aus">Ein / Aus</option><option value="stufen">Stufen</option><option value="leistung">Leistung in Watt</option><option value="keiner">gar nicht</option></select></label>
+        <label data-art="leistung">Mindestleistung (W)<input name="min_w" type="number" min="0"></label>
+        <label data-art="leistung">Höchstleistung (W)<input name="max_w" type="number" min="0"></label>
+        <label data-art="stufen">Stufen in W, mit Komma<input name="stufen_w" placeholder="1000, 2500, 5000"></label>
+        <label>Priorität (1 = zuerst)<input name="prioritaet" type="number" min="0"></label>
+        <label>Vorhandene Last<select name="last"></select></label>
+        <label>&nbsp;<button type="submit">Speichern</button></label>
+        <label>&nbsp;<button type="button" id="abbrechen" hidden>Abbrechen</button></label>
+      </form>
+      <div class="fehler-text" id="meldung" role="status"></div>
+    </div>
+  </section>
+
+  <section class="karte"><h2>Nachweis <span class="marke">letzte Änderungen</span></h2>
+    <div class="rollen"><table id="nachweis"></table></div>
+    <p><a href="/api/netzbetreiber/nachweis" download="netzgrenze_nachweis.jsonl">Ganzen Nachweis herunterladen</a></p>
+  </section>
+</div>
+<script>
+  var $ = function (id) { return document.getElementById(id); };
+  var F = $("form"), ALT = null, LETZTE = null;
+  var ARTEN = { wallbox: "Wallbox", waermepumpe: "Wärmepumpe", kuehlung: "Klimaanlage / Kühlung", speicher: "Speicher", sonstiges: "Sonstiges" };
+  var WEGE = { ein_aus: "Ein / Aus", stufen: "Stufen", leistung: "Leistung in Watt", keiner: "gar nicht" };
+  var TEIL = { frei: "frei", begrenzt: "begrenzt", aus: "aus", nicht_stellbar: "nicht stellbar" };
+  function el(tag, text, cls) { var e = document.createElement(tag); if (text !== undefined) e.textContent = text; if (cls) e.className = cls; return e; }
+  function watt(w) { return w === null || w === undefined ? "–" : Math.round(w).toLocaleString("de-DE") + " W"; }
+  function zeit(t) { return t ? new Date(t * 1000).toLocaleString("de-DE") : "–"; }
+  function zeile(tab, zellen, tag) { var tr = el("tr"); zellen.forEach(function (z) { var c = el(tag || "td"); if (z instanceof Node) c.appendChild(z); else c.textContent = z; tr.appendChild(c); }); tab.appendChild(tr); return tr; }
+  function artFelder() { F.querySelectorAll("[data-art]").forEach(function (l) { l.hidden = l.getAttribute("data-art") !== F.stellweg.value; }); }
+  function leeren() { ALT = null; F.reset(); $("formtitel").textContent = "Gerät hinzufügen"; $("abbrechen").hidden = true; artFelder(); }
+  function post(url, d, ziel, fertig) {
+    var m = $(ziel || "meldung");
+    return fetch(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(d) })
+      .then(function (r) { return r.json(); }).then(function (r) { m.textContent = r.fehler || ""; if (!r.fehler) { (fertig || leeren)(); laden(); } })
+      .catch(function () { m.textContent = "Keine Verbindung."; });
+  }
+  $("skiform").addEventListener("submit", function (ev) {
+    ev.preventDefault();
+    post("/api/netzbetreiber/ski", { ski: this.ski.value }, "kmeldung", function () { $("skiform").reset(); });
+  });
+  $("trennen").onclick = function () { if (confirm("Die Steuerbox trennen? Danach kann sie keine Vorgaben mehr schicken.")) post("/api/netzbetreiber/trennen", {}, "kmeldung", function () {}); };
+  function qrLaden() {
+    if (document.documentElement.classList.contains("emm-gast")) return;
+    fetch("/api/netzbetreiber/qr", { cache: "no-store" }).then(function (r) { return r.ok ? r.json() : null; }).then(function (q) {
+      if (!q) return;
+      $("qrbereich").hidden = !q.png; $("qrfehlt").hidden = !!q.png;
+      if (!q.png) return;
+      $("qrbild").src = "data:image/png;base64," + q.png; $("qrtext").textContent = q.text;
+      $("eigeneski").textContent = q.ski ? "Eigene SKI von EMM (für das Portal der Steuerbox): " + q.ski.replace(/(.{4})/g, "$1 ").trim() : "";
+    }).catch(function () {});
+  }
+  function bearbeiten(g) {
+    ALT = g.name; $("formtitel").textContent = "Gerät bearbeiten: " + g.name; $("abbrechen").hidden = false; $("meldung").textContent = "";
+    F.name.value = g.name; F.kategorie.value = g.kategorie; F.steuve.value = g.steuve ? "ja" : "nein"; F.anschluss_w.value = g.anschluss_w; F.stellweg.value = g.stellweg;
+    F.min_w.value = g.min_w === undefined ? "" : g.min_w; F.max_w.value = g.max_w === undefined ? "" : g.max_w; F.stufen_w.value = (g.stufen_w || []).join(", ");
+    F.prioritaet.value = g.prioritaet; F.last.value = g.last || ""; artFelder(); F.scrollIntoView({ block: "nearest" });
+  }
+  F.stellweg.addEventListener("change", artFelder);
+  $("abbrechen").onclick = function () { $("meldung").textContent = ""; leeren(); };
+  F.addEventListener("submit", function (ev) {
+    ev.preventDefault();
+    var g = { name: F.name.value, kategorie: F.kategorie.value, steuve: F.steuve.value === "ja", anschluss_w: Number(F.anschluss_w.value), stellweg: F.stellweg.value, last: F.last.value || null };
+    if (F.prioritaet.value !== "") g.prioritaet = Number(F.prioritaet.value);
+    if (g.stellweg === "leistung") { if (F.min_w.value !== "") g.min_w = Number(F.min_w.value); if (F.max_w.value !== "") g.max_w = Number(F.max_w.value); }
+    if (g.stellweg === "stufen") g.stufen_w = F.stufen_w.value.split(",").map(function (x) { return Number(x.trim()); }).filter(function (x) { return x > 0; });
+    post("/api/netzbetreiber/geraet", { geraet: g, alt: ALT });
+  });
+  function zeigen(d) {
+    var r = d.rechnung && !d.rechnung.fehler ? d.rechnung : null, aktiv = d.quellen.length > 0;
+    $("jetzt").textContent = !aktiv ? "Nicht eingerichtet" : d.grenze_w === null ? "Frei, keine Begrenzung" : "Begrenzt auf " + watt(d.grenze_w) + " aus dem Netz";
+    var t = d.quellen.map(function (q) { return "Quelle " + q.quelle.toUpperCase() + ": " + q.grund; });
+    if (r && d.grenze_w !== null) t.push("eigener Strom " + watt(r.eigenstrom_w), "für die Geräte erlaubt " + watt(r.erlaubt_w));
+    if (aktiv && !r) t.push("Keine aktuelle Rechnung, die Lastautomatik läuft gerade nicht.");
+    $("jetzttext").textContent = t.join(" · ");
+    var h = $("hinweise"); h.textContent = "";
+    (r ? r.hinweise : d.fehler).forEach(function (x) { h.appendChild(el("div", x, "ereignis")); });
+
+    var e = d.eebus, tab = $("eebus"); tab.textContent = "";
+    zeile(tab, ["Empfang", !e.eingerichtet ? "nicht eingerichtet" : e.an ? "eingeschaltet" : "ausgeschaltet"]);
+    if (e.eingerichtet) {
+      var alt = !e.stand || Math.abs(d.jetzt - e.stand) > 30;
+      zeile(tab, ["Zustand", !e.an ? "–" : alt ? "unbekannt, der Dienst meldet sich nicht" : ({ init: "wartet auf die Steuerbox", gefuehrt: "Steuerbox verbunden", failsafe: "Failsafe: Steuerbox fehlt", autonom: "ohne Steuerbox, unbegrenzt" })[e.zustand] || "–"]);
+      zeile(tab, ["Letzte Meldung des Dienstes", zeit(e.stand) + (e.an && alt ? " (veraltet)" : "")]);
+      zeile(tab, ["Failsafe-Wert", watt(e.failsafe_w)]);
+    }
+    var box = [];
+    if (e.gekoppelt) box.push("per QR-Code gekoppelt" + (e.gekoppelt.ski ? ", SKI " + e.gekoppelt.ski : ""));
+    if (e.ski_steuerbox) box.push("eingetragen, SKI " + e.ski_steuerbox);
+    zeile(tab, ["Steuerbox", box.join(" · ") || "noch keine"]);
+
+    var g = $("geraete"); g.textContent = "";
+    if (!d.geraete.length) zeile(g, ["Noch kein Gerät beschrieben."]);
+    else {
+      zeile(g, ["Name", "Art", "§14a", "Leistung", "Stellen", "Priorität", "Wunsch", "Zugeteilt", ""], "th");
+      d.geraete.slice().sort(function (a, b) { return a.prioritaet - b.prioritaet; }).forEach(function (x) {
+        var z = r && r.zuteilung.filter(function (y) { return y.name === x.name; })[0], k = el("span", undefined, "nur-angemeldet");
+        var b = el("button", "Ändern"); b.type = "button"; b.onclick = function () { bearbeiten(x); };
+        var w = el("button", "Löschen"); w.type = "button"; w.onclick = function () { if (confirm("„" + x.name + "“ aus der Liste löschen?")) post("/api/netzbetreiber/entfernen", { name: x.name }); };
+        k.appendChild(b); k.appendChild(document.createTextNode(" ")); k.appendChild(w);
+        zeile(g, [x.name, ARTEN[x.kategorie], x.steuve ? "ja" : "nein", watt(x.anschluss_w), WEGE[x.stellweg], x.prioritaet >= 1000 ? "–" : String(x.prioritaet), z ? watt(z.wunsch_w) : "–", z ? watt(z.zugeteilt_w) + " (" + TEIL[z.art] + ")" : "–", k]);
+      });
+    }
+    var s = F.last, wahl = s.value; s.textContent = "";
+    [{ schluessel: "", name: "keine" }].concat(d.lasten).forEach(function (l) { var o = el("option", l.name); o.value = l.schluessel; s.appendChild(o); });
+    s.value = wahl;
+
+    var n = $("nachweis"); n.textContent = "";
+    if (!d.nachweis.length) zeile(n, ["Noch keine Vorgabe empfangen."]);
+    else {
+      zeile(n, ["Zeit", "Vorgabe", "Grund", "Zuteilung"], "th");
+      d.nachweis.slice().reverse().forEach(function (x) {
+        zeile(n, [zeit(x.t), x.grenze_w === null ? "frei" : watt(x.grenze_w), x.quellen.map(function (q) { return q.grund; }).join(", "),
+          x.zuteilung.filter(function (y) { return y.art !== "frei"; }).map(function (y) { return y.name + " " + TEIL[y.art]; }).join(", ") || "keine Einschränkung"]);
+      });
+    }
+  }
+  function laden() {
+    fetch("/api/netzbetreiber", { cache: "no-store" }).then(function (r) { return r.json(); })
+      .then(function (d) { if (d.fehler && !d.quellen) { $("jetzt").textContent = d.fehler; return; } zeigen(d); })
+      .catch(function () { $("jetzt").textContent = "Keine Verbindung."; });
+  }
+  artFelder(); laden(); qrLaden();
+  setInterval(laden, 5000);
+</script>
+<script src="/leiste.js"></script>
+</body>
+</html>

@@ -1,0 +1,74 @@
+# Geräteprofil Shelly Schaltaktor mit Leistungsmessung (Gen2 bis Gen4, RPC über HTTP). Geräte-Schicht, 2026-12-06. Nur LESEN (GET Switch.GetStatus).
+# Erkannt wird nicht am Modellnamen, sondern an den Komponenten in `Shelly.GetStatus`: ein Schlüssel "switch:<n>" mit einem Feld "apower".
+# Am Gerät geprüft: Shelly 1PM Gen4 (S4SW-001P16EU, drei Stück an der Referenzanlage). Die anderen Modelle der Liste stammen aus der Herstellerdokumentation
+# (gleiche Komponente "switch") und sind NICHT am Gerät geprüft.
+# Vorzeichen: apower ist die Leistung durch den Schalter (Verbrauch positiv). `ret_aenergy` zählt rückgespeiste Energie, falls das Gerät sie liefert.
+
+[profil]
+name = "shelly-switch-pm"
+art = "schaltaktor-messung"
+protokoll = "shelly-rpc-http"
+nur_lesen = true
+
+[erkennung]
+komponente = "switch"
+pflichtfeld = "apower"
+
+[[modell]]
+id = "S4SW-001P16EU"
+name = "Shelly 1PM Gen4"
+geprueft = true
+
+[[modell]]
+id = "SNSW-001P16EU"
+name = "Shelly Plus 1PM"
+geprueft = false
+
+[[modell]]
+id = "S3PL-00112EU"
+name = "Shelly Plug S Gen3"
+geprueft = false
+
+[[komponente]]
+typ = "switch"
+abfrage = "Switch.GetStatus"
+
+  [[komponente.feld]]
+  messpunkt = "an"
+  pfad = "output"
+  einheit = "bool"
+
+  [[komponente.feld]]
+  messpunkt = "leistung_w"
+  pfad = "apower"
+  einheit = "W"
+
+  [[komponente.feld]]
+  messpunkt = "spannung_v"
+  pfad = "voltage"
+  einheit = "V"
+
+  [[komponente.feld]]
+  messpunkt = "strom_a"
+  pfad = "current"
+  einheit = "A"
+
+  [[komponente.feld]]
+  messpunkt = "frequenz_hz"
+  pfad = "freq"
+  einheit = "Hz"
+
+  [[komponente.feld]]
+  messpunkt = "bezug_wh"
+  pfad = "aenergy.total"
+  einheit = "Wh"
+
+  [[komponente.feld]]
+  messpunkt = "rueckspeisung_wh"
+  pfad = "ret_aenergy.total"
+  einheit = "Wh"
+
+  [[komponente.feld]]
+  messpunkt = "temperatur_c"
+  pfad = "temperature.tC"
+  einheit = "°C"

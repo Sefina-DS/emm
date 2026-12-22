@@ -1,0 +1,8 @@
+/var/lib/energy-watchdog/watchdog.log {
+    size 256k
+    rotate 5
+    compress
+    missingok
+    notifempty
+    copytruncate
+}

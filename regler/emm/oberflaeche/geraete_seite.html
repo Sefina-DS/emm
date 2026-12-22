@@ -1,0 +1,232 @@
+<!DOCTYPE html>
+<html lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="icon" href="/favicon.ico" sizes="any"><link rel="icon" type="image/png" sizes="32x32" href="/icon-32.png"><link rel="apple-touch-icon" href="/apple-touch-icon.png">
+<title>EMM · Geräte</title>
+<style>
+:root{--pv:#f5b83d;--haus:#5b9bff;--netz:#a78bfa;--warn:#f06060;--ok:#34d17a;--leise:#8c99a8;--linie:#2a3441;--karte:#19212b}
+*{box-sizing:border-box}
+html,body{margin:0;background:#0b1018;color:#e8edf3;font:16px/1.4 system-ui,-apple-system,"Segoe UI",sans-serif}
+.seite{max-width:1000px;margin:0 auto;padding:16px}
+header{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:16px}
+.kopfmarke{display:flex;align-items:center;gap:12px;min-width:0}
+.kopfmarke a{display:block;line-height:0;border-radius:8px}
+.kopfmarke img{height:44px;width:auto;display:block}
+h1{font-size:1.25rem;margin:0;font-weight:650}
+.kopf-rechts{display:flex;align-items:center;gap:12px;color:var(--leise);font-size:.85rem}
+.punkt{width:10px;height:10px;border-radius:50%;background:var(--leise);display:inline-block;margin-right:6px}
+.punkt.ok{background:var(--ok)}.punkt.fehler{background:var(--warn)}
+.menue{display:flex;gap:6px;margin:-4px 0 16px;border-bottom:1px solid var(--linie);flex-wrap:wrap}
+.menue a{padding:8px 14px;color:var(--leise);text-decoration:none;font-size:.95rem;border-bottom:2px solid transparent;margin-bottom:-1px}
+.menue a.aktiv{color:#e8edf3;border-bottom-color:var(--haus);font-weight:600}
+.menue a:hover{color:#e8edf3}
+.abschnitt{font-size:1rem;margin:22px 2px 8px;font-weight:650}
+.abschnitt .leise{font-weight:400;font-size:.85rem;color:var(--leise);margin-left:6px}
+.karte{background:var(--karte);border:1px solid var(--linie);border-radius:14px;padding:4px 16px}
+.gitter{display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:12px}
+.geraet{display:flex;justify-content:space-between;gap:12px;padding:12px 0;border-top:1px solid var(--linie)}
+.karte>.geraet:first-child{border-top:0}
+.geraet .gn{font-weight:600}
+.geraet .gs{display:block;font-size:.85rem;margin-top:2px;color:var(--leise)}
+.geraet .gs.ok{color:var(--ok)}
+.geraet .gs.bad{color:var(--warn);font-weight:600}
+.geraet .gw{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+.geraet .rechts{display:flex;align-items:center;gap:14px}
+.geraet .gw b{display:block;font-size:1.15rem}
+.geraet .gw small{color:var(--leise);font-size:.85rem}
+.karte h3{margin:12px 0 2px;font-size:1rem}
+.karte .unter{color:var(--leise);font-size:.85rem;margin-bottom:4px}
+.aend{padding:10px 0;border-top:1px solid var(--linie)}
+.aend:first-of-type{border-top:0}
+.aend .zeit{color:var(--leise);font-size:.82rem}
+.aend .herk{display:inline-block;font-size:.75rem;padding:1px 8px;border-radius:99px;margin-left:8px;border:1px solid var(--linie)}
+.aend .herk.extern{color:#ffb74d;border-color:#ffb74d}
+.aend .herk.pi{color:var(--ok);border-color:var(--ok)}
+.abschnitt-zeile{display:flex;align-items:flex-end;justify-content:space-between;gap:10px;flex-wrap:wrap}
+.abschnitt-zeile select{font:inherit;font-size:.85rem;color:#e8edf3;background:#0b1018;border:1px solid var(--linie);border-radius:8px;padding:5px 8px}
+.schalter{position:relative;width:54px;height:30px;padding:0;border-radius:99px;border:1px solid var(--linie);background:#0b1018;cursor:pointer}
+.schalter::after{content:"";position:absolute;top:3px;left:3px;width:22px;height:22px;border-radius:50%;background:var(--leise);transition:left .15s,background .15s}
+.schalter.an{background:color-mix(in srgb,var(--ok) 30%,#0b1018);border-color:var(--ok)}
+.schalter.an::after{left:27px;background:var(--ok)}
+.schalter:disabled{opacity:.4;cursor:default}
+.meldung{color:var(--warn);font-size:.85rem;margin:6px 2px;min-height:1em}
+.geraet.gruppenkopf{border-top:1px solid #3a4a5e}
+.geraet.stufe{padding:8px 0 8px 16px;border-top:1px dashed var(--linie)}
+.geraet.stufe .gn{font-weight:500}
+.fuss{color:var(--leise);font-size:.82rem;margin:8px 2px}
+</style></head><body>
+<div class="seite">
+  <header>
+    <div class="kopfmarke"><a href="/" aria-label="EMM, zur Übersicht" title="EMM"><img src="/icon-192.png" width="44" height="44" alt="EMM"></a><h1>Geräte</h1></div>
+    <div class="kopf-rechts"><span><span id="status-punkt" class="punkt"></span><span id="status-text">lädt ...</span></span></div>
+  </header>
+  <nav class="menue" aria-label="Menü"><a href="/">Übersicht</a><a href="/geraete" class="aktiv">Geräte</a><a href="/netzbetreiber">Netzbetreiber</a><a href="/informationen">Informationen</a><a href="/einstellungen">Einstellungen</a></nav>
+
+  <h2 class="abschnitt">Erzeuger <span class="leise" id="erz-sum"></span></h2>
+  <div class="gitter" id="erz"></div>
+
+  <div class="abschnitt-zeile"><h2 class="abschnitt">Dynamische Lasten <span class="leise" id="last-sum"></span></h2><select id="auto-aus" class="nur-angemeldet" aria-label="Auto-Aus nach" title="Auto-Aus: der Shelly schaltet nach dieser Zeit selbst aus, auch wenn der Pi ausfällt"></select></div>
+  <div class="karte" id="lasten"></div>
+  <div class="meldung" id="last-meldung" role="status"></div>
+  <div class="fuss" id="last-fuss"></div>
+
+  <div class="nur-angemeldet">
+  <h2 class="abschnitt">Einstellungen der Wechselrichter <span class="leise">alle Minute vom Einstellungs-Wächter gelesen</span></h2>
+  <div class="gitter" id="einst"></div>
+
+  <h2 class="abschnitt">Letzte Änderungen an den Einstellungen <span class="leise">7 Tage</span></h2>
+  <div class="karte" id="aend"></div>
+  <div class="fuss">„von außen“ heißt: Der Pi hat kurz davor nichts geschrieben, die Änderung kam also aus der Cloud, vom Display des Wechselrichters oder von einem anderen Gerät.</div>
+  </div>
+</div>
+<script>
+const $ = id => document.getElementById(id);
+const MIN_W = 30;
+const fmt = w => Math.abs(w) >= 1000 ? (Math.abs(w) / 1000).toFixed(1).replace('.', ',') + ' kW' : Math.round(Math.abs(w)) + ' W';
+const kwh = x => x == null ? '–' : x.toLocaleString('de-DE', {minimumFractionDigits: x < 10 ? 2 : 1, maximumFractionDigits: x < 10 ? 2 : 1});
+const dauer = s => s < 90 ? Math.round(s) + ' s' : s < 5400 ? Math.round(s / 60) + ' Min.' : (s / 3600).toFixed(1).replace('.', ',') + ' Std.';
+const D = {jetzt: null, tag: null, anlage: null, lasten: null, einst: null};
+const AUTO_AUS = [[15, '15 Min.'], [30, '30 Min.'], [60, '1 Std.'], [120, '2 Std.'], [240, '4 Std.'], [480, '8 Std.']], AUTO_AUS_STANDARD = 60;
+let wahl = AUTO_AUS_STANDARD; try { const g = parseInt(localStorage.getItem('autoaus_min'), 10); if (AUTO_AUS.some(a => a[0] === g)) wahl = g; } catch (e) {}
+async function schalten(keys, an, knopf) {            // Handschaltung wie auf der Seite Lasten: Einschalten immer mit Auto-Aus im Shelly
+  const minuten = wahl;
+  $('last-meldung').textContent = ''; knopf.disabled = true;
+  try {
+    const r = await (await fetch('/api/lasten/schalten', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({schluessel: keys, an: an, minuten: minuten})})).json();
+    if (r.fehler) $('last-meldung').textContent = r.fehler;
+    else if (r.ok === false) $('last-meldung').textContent = 'Nicht geklappt. ' + Object.values(r.ergebnis || {}).filter(v => v !== 'ok').join(' ');
+  } catch (e) { $('last-meldung').textContent = 'Keine Verbindung zum Pi.'; }
+  await laden();
+}
+
+function el(tag, klasse, text) { const e = document.createElement(tag); if (klasse) e.className = klasse; if (text != null) e.textContent = text; return e; }
+function zeile(name, unter, unterKlasse, gross, klein) {
+  const z = el('div', 'geraet'), l = el('div'), r = el('div', 'gw');
+  l.appendChild(el('span', 'gn', name)); if (unter) l.appendChild(el('span', 'gs ' + (unterKlasse || ''), unter));
+  r.appendChild(el('b', null, gross)); if (klein) r.appendChild(el('small', null, klein));
+  z.appendChild(l); z.appendChild(r); return z;
+}
+
+function erzeuger() {
+  const g = $('erz'); g.innerHTML = '';
+  const j = D.jetzt || {}, f = j.fluss || {}, s = D.tag || {}, an = (D.anlage && D.anlage.wechselrichter) || [];
+  let summe = 0;
+  (j.erzeuger || []).forEach(e => {                           // alle Erzeuger der Anlage (Rolle „erzeuger“), die Liste kommt aus der Anlage
+    const a = an.find(x => x.name === e.name) || an.find(x => x.art === e.art) || {}, w = e.leistung_w;
+    const kwp = (a.eingaenge || []).filter(x => x.belegt).reduce((t, x) => t + (x.kwp || 0), 0);
+    let fehler = null;
+    if (e.ok === false) fehler = 'Keine Verbindung' + (e.alter_s != null ? ' seit ' + dauer(e.alter_s) : '');
+    else if (e.fehler) fehler = 'Wechselrichter meldet einen Fehler';
+    const k_ = el('div', 'karte');
+    k_.appendChild(zeile(e.name, fehler ? '⚠ ' + fehler : '✓ in Ordnung', fehler ? 'bad' : 'ok', w == null ? '–' : fmt(w), 'heute ' + (s.summen && s.summen[e.art] != null ? kwh(s.summen[e.art]) + ' kWh' : '–')));
+    if (e.art !== 'shelly') {                                  // Balkon-PV hat weder Nennleistung noch Module in der Anlage
+      const nenn = a.nennleistung_w ? (a.nennleistung_w / 1000).toLocaleString('de-DE') + ' kW' : '–';
+      k_.appendChild(zeile('Nennleistung', a.modell || '', '', nenn, ''));
+      k_.appendChild(zeile('Solarmodule', (a.eingaenge || []).filter(x => x.belegt).length + ' belegte Eingänge', '', kwp ? kwp.toLocaleString('de-DE', {maximumFractionDigits: 2}) + ' kWp' : '–', ''));
+    }
+    if (w != null) summe += w;
+    g.appendChild(k_);
+  });
+  $('erz-sum').textContent = 'jetzt ' + fmt(f.pv == null ? summe : f.pv) + ' · heute ' + (s.summen ? kwh(s.summen.produktion) + ' kWh' : '–');
+}
+
+function schalterKnopf(an, name, aus, aktion) {
+  const sw = el('button', 'schalter nur-angemeldet' + (an ? ' an' : '')); sw.type = 'button'; sw.setAttribute('role', 'switch'); sw.setAttribute('aria-checked', an ? 'true' : 'false');
+  sw.setAttribute('aria-label', name + (an ? ' ausschalten' : ' einschalten')); sw.disabled = aus; sw.onclick = aktion; return sw;
+}
+function mitSchalter(z, sw) { const gw = z.lastChild, box = el('div', 'rechts'); z.removeChild(gw); box.appendChild(gw); box.appendChild(sw); z.appendChild(box); return z; }
+function lasten() {
+  const k = $('lasten'); k.innerHTML = '';
+  const dd = D.lasten, s = (D.tag && D.tag.summen) || {}, f = ((D.jetzt || {}).fluss) || {};
+  if (!dd) { k.appendChild(zeile('Wird geladen …', '', '', '', '')); return; }
+  const heute = {}; ((s.lasten && s.lasten.je_last) || []).forEach(x => { heute[x.name] = x; });
+  const frei = new Set((dd.treiber && dd.treiber.freigegeben) || []), analyse = !!(dd.analyse && dd.analyse.laeuft);
+  const alle = dd.lasten || [];
+  const kwhH = x => heute[x.name] ? heute[x.name].kwh : 0, minH = x => heute[x.name] ? heute[x.name].minuten : 0;
+  $('last-sum').textContent = 'jetzt ' + (f.lasten == null ? '–' : fmt(f.lasten)) + ' · ' + alle.filter(x => x.an).length + ' von ' + alle.length + ' an · heute ' + (s.lasten && s.lasten.kwh != null ? kwh(s.lasten.kwh) + ' kWh' : '–');
+  const einheiten = [], gr = {};                           // eine Einheit = eine einzelne Last oder eine Gruppe (zum Beispiel die Stufen eines Ofens)
+  alle.forEach(x => {
+    if (!x.gruppe) { einheiten.push({lasten: [x]}); return; }
+    if (!gr[x.gruppe]) { gr[x.gruppe] = {gruppe: x.gruppe, lasten: []}; einheiten.push(gr[x.gruppe]); }
+    gr[x.gruppe].lasten.push(x);
+  });
+  const minPrio = u => Math.min(...u.lasten.map(x => x.prioritaet || 0));
+  einheiten.sort((a, b) => (b.lasten.some(x => x.an) ? 1 : 0) - (a.lasten.some(x => x.an) ? 1 : 0) || minPrio(a) - minPrio(b));
+  const einzel = (x, eingerueckt) => {
+    const bad = x.erreichbar === false, rest = x.hand_rest_s ? ', Auto-Aus in ' + dauer(x.hand_rest_s) : '';
+    const st = bad ? '⚠ offline (Shelly antwortet nicht)' : (x.an ? '✓ an' + rest : 'aus') + (frei.has(x.schluessel) ? '' : ' · von der Automatik nicht freigegeben');
+    const h = heute[x.name];
+    const z = zeile(x.name, st, bad ? 'bad' : x.an ? 'ok' : '', bad || x.leistung_w == null ? '–' : fmt(x.leistung_w), 'heute ' + (h ? kwh(h.kwh) + ' kWh · ' + dauer(h.minuten * 60) : '0,00 kWh'));
+    if (eingerueckt) z.classList.add('stufe');
+    return mitSchalter(z, schalterKnopf(x.an, x.name, bad || analyse, ev => schalten([x.schluessel], !x.an, ev.currentTarget)));
+  };
+  einheiten.forEach(u => {
+    if (!u.gruppe) { k.appendChild(einzel(u.lasten[0], false)); return; }
+    const L = u.lasten, nAn = L.filter(x => x.an).length, keys = L.map(x => x.schluessel);
+    const watt = L.reduce((t, x) => t + (x.leistung_w || 0), 0), nenn = L.reduce((t, x) => t + (x.nennleistung_w || 0), 0);
+    const bad = L.some(x => x.erreichbar === false), ke = L.reduce((t, x) => t + kwhH(x), 0), mi = Math.max(...L.map(minH));
+    const z = zeile(u.gruppe, nAn + ' von ' + L.length + ' Stufen an' + (nenn ? ' · alle Stufen ' + fmt(nenn) : ''), nAn ? 'ok' : '', fmt(watt), 'heute ' + kwh(ke) + ' kWh · ' + dauer(mi * 60));
+    z.classList.add('gruppenkopf');
+    k.appendChild(mitSchalter(z, schalterKnopf(nAn > 0, u.gruppe + (nAn ? ' alle' : ' alle'), bad || analyse, ev => schalten(keys, nAn === 0, ev.currentTarget))));
+    L.forEach(x => k.appendChild(einzel(x, true)));
+  });
+  $('last-fuss').textContent = analyse ? 'Eine Analyse läuft (Einstellungen, Lasten). Solange sind die Schalter gesperrt.' : (dd.treiber && dd.treiber.aktiv) ? 'Die Automatik schaltet die freigegebenen Lasten nach dem Überschuss. Laufende zuerst, dann nach Priorität.' : 'Die Automatik schaltet gerade nicht (nur Beobachtung).';
+}
+
+function einstellungen() {
+  const g = $('einst'); g.innerHTML = '';
+  const e = D.einst; if (!e) return;
+  Object.keys(e.geraete || {}).forEach(k => {                  // jedes Gerät, für das Einstellungen gelesen werden (Hybrid zuerst)
+    const n = k.toUpperCase(), x = e.geraete[k], a = ((D.anlage && D.anlage.wechselrichter) || []).find(w => w.art === k) || {};
+    const c = el('div', 'karte'); c.appendChild(el('h3', null, a.name || n));
+    if (!x) { c.appendChild(el('div', 'unter', 'Keine Einstellungen gelesen.')); g.appendChild(c); return; }
+    c.appendChild(el('div', 'unter', 'Stand gespeichert vor ' + dauer(x.geprueft_vor_s) + ' (gelesen wird jede Minute, gespeichert bei Änderung, spätestens stündlich)'));
+    const kv = (a1, w1, u) => c.appendChild(zeile(a1, u || '', '', w1, ''));
+    kv('Arbeitsmodus', x.arbeitsmodus);
+    kv('Min SOC (Self Use)', x.min_soc + ' %', 'Entladegrenze mit Netz');
+    kv('Netzladen', x.netzladen ? 'an' : 'aus', 'Laden bis ' + x.laden_bis + ' %');
+    kv('Feed-in', 'Min ' + x.feedin_min_soc + ' %', 'Laden bis ' + x.feedin_laden_bis + ' %');
+    kv('Backup', 'Min ' + x.backup_min_soc + ' %', 'Laden bis ' + x.backup_laden_bis + ' %');
+    kv('EPS Min SOC', x.eps_min_soc + ' %', 'Untergrenze bei Netzausfall');
+    kv('Min ESC SOC', x.min_esc_soc + ' %', 'zum Wiedereinstieg in EPS');
+    g.appendChild(c);
+  });
+}
+
+function aenderungen() {
+  const k = $('aend'); k.innerHTML = '';
+  const e = D.einst; if (!e) return;
+  if (!e.aenderungen.length) { k.appendChild(zeile('Keine Änderungen in den letzten 7 Tagen', '', '', '', '')); return; }
+  e.aenderungen.forEach(a => {
+    const z = el('div', 'aend'), t = new Date(a.t * 1000);
+    const kopf = el('div', 'zeit', t.toLocaleDateString('de-DE', {day: '2-digit', month: '2-digit'}) + ' ' + t.toLocaleTimeString('de-DE', {hour: '2-digit', minute: '2-digit'}) + ' · ' + (a.geraet === 'pro' ? 'PRO' : a.geraet === 'hybrid' ? 'Hybrid' : a.geraet));
+    kopf.appendChild(el('span', 'herk ' + a.herkunft, a.herkunft === 'pi' ? 'vom Pi geschrieben' : 'von außen'));
+    z.appendChild(kopf); z.appendChild(el('div', null, a.text));
+    if (a.hinweis && a.hinweis !== a.text) z.appendChild(el('div', 'zeit', a.hinweis));
+    k.appendChild(z);
+  });
+}
+
+(function () {
+  const sel = $('auto-aus');
+  AUTO_AUS.forEach(([m, t]) => { const o = el('option', null, 'Auto-Aus ' + t); o.value = m; if (m === wahl) o.selected = true; sel.appendChild(o); });
+  sel.onchange = () => { wahl = parseInt(sel.value, 10); try { localStorage.setItem('autoaus_min', String(wahl)); } catch (e) {} };
+})();
+function alles() { erzeuger(); lasten(); einstellungen(); aenderungen(); }
+async function holen(url) { return (await fetch(url, {cache: 'no-store'})).json(); }
+async function laden() {
+  try {
+    const [j, t, l] = await Promise.all([holen('/api/jetzt'), holen('/api/tag'), holen('/api/lasten')]);
+    D.jetzt = j; D.tag = t; D.lasten = l;
+    $('status-punkt').className = 'punkt ok'; $('status-text').textContent = 'Stand ' + new Date().toLocaleTimeString('de-DE', {hour: '2-digit', minute: '2-digit', second: '2-digit'});
+  } catch (e) { $('status-punkt').className = 'punkt fehler'; $('status-text').textContent = 'keine Verbindung'; }
+  alles();
+}
+async function langsam() {
+  if (!document.documentElement.classList.contains('emm-gast')) { try { D.einst = await holen('/api/geraete/einstellungen'); } catch (e) {} }
+  try { if (!D.anlage) D.anlage = (await holen('/api/einstellungen')).anlage; } catch (e) {}
+  alles();
+}
+langsam().then(laden); setInterval(laden, 5000); setInterval(langsam, 30000);
+</script>
+<script src="/leiste.js"></script>
+</body></html>

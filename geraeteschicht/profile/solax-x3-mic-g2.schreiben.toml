@@ -1,0 +1,67 @@
+# Schreib-Whitelist zum Geräteprofil solax-x3-mic-g2.toml (Geräte-Schicht, Schritt 4, 2026-12-06).
+# Bewusst eine EIGENE Datei neben dem lesenden Profil: Abfrager und Dekodierer lehnen jedes Profil mit [schreiben] ab, damit ein lesender Dienst
+# nie an einem Schreibweg hängt. Diese Datei liest nur `schreiblimit.py`. Sie liefert die STANDARDWERTE; maßgeblich bleibt im Betrieb die Datei
+# `konfig/schreiblimit_mic.json` (sie wird beim ersten Mal aus diesen Werten angelegt, `ergaenze` trägt Fehlendes nach, Vorhandenes bleibt).
+# Alles, was hier nicht steht, ist verboten. Inhalt und Werte sind 1:1 die bisherigen Standardwerte aus dem Code (Test `test_schreibprofil.py`).
+
+[schreiben]
+geraet = "mic"
+hinweis = "MIC (Adresse 1). Laut MIC-Dokument darf nur 0x0669, 0x066A, 0x0640, 0x0641 und 0x0674 häufig geschrieben werden. 0x1800/0x1801 (DataLoggerPowerRatioLimit) nutzt auch der DataHub alle 2 s. Keine Zeitüberwachung: die Begrenzung bleibt, bis 100 % kommt."
+
+[[schreiben.register]]
+adresse = "0x1800"
+name = "Leistungsbegrenzung in 0,001 % (100000 = frei)"
+art = "dauer"
+erlaubt = true
+min = 0
+max = 100000
+max_pro_minute = 40
+
+[[schreiben.register]]
+adresse = "0x060F"
+name = "PowerLimitsPercent (EEPROM)"
+art = "eeprom"
+erlaubt = false
+
+[[schreiben.register]]
+adresse = "0x1015"
+name = "Uhrzeit setzen (FC16, 6 Register: Sekunde, Minute, Stunde, Tag, Monat, Jahr; Ortszeit)"
+art = "eeprom"
+erlaubt = true
+max_pro_tag = 6
+min_abstand_s = 30
+max_gesamt = 500
+
+[[schreiben.register]]
+adresse = "0x10600"
+name = "Entsperren vor dem Uhr-Setzen (FC6 auf 0x0600 mit 0x1AD4, am DataHub-Mitschnitt beobachtet; Schlüssel 0x10600 nur für die Zählung)"
+art = "eeprom"
+erlaubt = true
+min = 6868
+max = 6868
+max_pro_tag = 4
+min_abstand_s = 0
+max_gesamt = 200
+
+# Leistungsbegrenzung (FC16 ab 0x1800, 2 Register): Wert in 0,001 % als 32-Bit-Zahl, höherwertiges Wort zuerst (100000 = frei); Eingabe in Prozent.
+[[schreiben.telegramm]]
+name = "leistungsbegrenzung"
+fc = 16
+start = 0x1800
+vorlage = ["wert_hw", "wert_lw"]
+wert_faktor = 1000
+bereiche = [[0, 100]]
+
+# Uhr setzen: FC16 ab `start`, sechs Register in dieser Reihenfolge (Ortszeit des Pi). Zuerst ohne Entsperren versuchen; lehnt das Gerät mit einer Ausnahme ab,
+# einmal entsperren (FC6, `register` = `wert`) und einmal wiederholen. `limit_schluessel` sind die Einträge in der Register-Liste oben (Zählung, Tageslimit).
+[schreiben.uhr]
+fc = 16
+start = 0x1015
+felder = ["sekunde", "minute", "stunde", "tag", "monat", "jahr_2"]
+limit_schluessel = "0x1015"
+
+[schreiben.entsperren]
+fc = 6
+register = 0x0600
+wert = 6868
+limit_schluessel = "0x10600"

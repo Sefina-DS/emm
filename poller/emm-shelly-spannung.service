@@ -1,0 +1,23 @@
+# Nur lesende Aufzeichnung der Netzspannung an den Shelly-Lasten (alle 10 s), schreibt poll/shelly_<Tag>.jsonl.
+# Installation auf dem Pi:
+#   sudo cp shelly_spannung.py /opt/emm-poller/ && sudo cp emm-shelly-spannung.service /etc/systemd/system/
+#   sudo systemctl daemon-reload && sudo systemctl enable --now emm-shelly-spannung
+[Unit]
+Description=Nur lesende Shelly-Spannungsaufzeichnung
+After=local-fs.target network-online.target
+RequiresMountsFor=/mnt/emmdata
+
+[Service]
+User=emm
+UMask=0002
+ExecStart=/usr/bin/python3 /opt/emm-poller/shelly_spannung.py --interval 10
+Restart=always
+RestartSec=5
+Nice=10
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+ReadWritePaths=/mnt/emmdata/data
+
+[Install]
+WantedBy=multi-user.target

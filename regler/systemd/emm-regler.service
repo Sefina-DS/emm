@@ -1,0 +1,18 @@
+[Unit]
+Description=EMM Regler (aus oder an; ausgeliefert aus, schreibt nur über Kommunikatoren mit Schreibfreigabe)
+After=local-fs.target network-online.target
+
+[Service]
+User=emm
+UMask=0002
+WorkingDirectory=/opt/emm
+ExecStart=/usr/bin/python3 -m emm regler
+Restart=always
+RestartSec=15
+Nice=10
+SyslogIdentifier=emm-regler
+# Beim Beenden gibt der Dienst alle gehaltenen Vorgaben frei.
+TimeoutStopSec=30
+
+[Install]
+WantedBy=multi-user.target

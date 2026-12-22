@@ -1,0 +1,59 @@
+# Schreib-Whitelist zum Geräteprofil solax-x3-hyb-g4-pro.toml (Geräte-Schicht, Schritt 4, 2026-12-06).
+# Bewusst eine EIGENE Datei neben dem lesenden Profil: Abfrager und Dekodierer lehnen jedes Profil mit [schreiben] ab, damit ein lesender Dienst
+# nie an einem Schreibweg hängt. Diese Datei liest nur `schreiblimit.py`. Sie liefert die STANDARDWERTE; maßgeblich bleibt im Betrieb die Datei
+# `konfig/schreiblimit_pro.json` (sie wird beim ersten Mal aus diesen Werten angelegt, `ergaenze` trägt Fehlendes nach, Vorhandenes bleibt).
+# Alles, was hier nicht steht, ist verboten. Inhalt und Werte sind 1:1 die bisherigen Standardwerte aus dem Code (Test `test_schreibprofil.py`).
+
+[schreiben]
+geraet = "pro"
+hinweis = "PRO (Adresse 1). 0x007C (Fernsteuerung) ist ein Dauerregister mit Zeitüberwachung (fällt nach 5 bis 6 s frei)."
+
+[[schreiben.register]]
+adresse = "0x007C"
+name = "Fernsteuerung (13 Register, Wirkleistungsziel)"
+art = "dauer"
+erlaubt = true
+max_pro_minute = 40
+
+[[schreiben.register]]
+adresse = "0x0000"
+name = "Uhrzeit setzen (FC16, 6 Register: Sekunde, Minute, Stunde, Tag, Monat, Jahr; Ortszeit)"
+art = "eeprom"
+erlaubt = true
+max_pro_tag = 6
+min_abstand_s = 30
+max_gesamt = 500
+
+[[schreiben.register]]
+adresse = "0x10000"
+name = "Entsperren vor dem Uhr-Setzen (FC6 auf 0x0000 mit 0x1AD4, am DataHub-Mitschnitt beobachtet; Schlüssel 0x10000 nur für die Zählung)"
+art = "eeprom"
+erlaubt = true
+min = 6868
+max = 6868
+max_pro_tag = 4
+min_abstand_s = 0
+max_gesamt = 200
+
+# Regeltelegramm (FC16 ab 0x007C, 13 Register): Schalter, Typ 1, Wirkleistungsziel als 32-Bit-Wert (niederwertiges Wort zuerst), Blindleistung 0,
+# Dauer 10 s, ..., Zeitüberwachung 5 s. Am 2026-11-29 byte-genau gegen DataHub-Telegramme geprüft, mit Go an der Anlage getestet.
+[[schreiben.telegramm]]
+name = "fernsteuerung"
+fc = 16
+start = 0x007C
+vorlage = ["an", 1, "wert_lw", "wert_hw", 0, 0, 10, 0, 0, 0, 0, 0, 5]
+bereiche = [[-5000, 0], [30, 30]]       # 30 W = frei
+
+# Uhr setzen: FC16 ab `start`, sechs Register in dieser Reihenfolge (Ortszeit des Pi). Zuerst ohne Entsperren versuchen; lehnt das Gerät mit einer Ausnahme ab,
+# einmal entsperren (FC6, `register` = `wert`) und einmal wiederholen. `limit_schluessel` sind die Einträge in der Register-Liste oben (Zählung, Tageslimit).
+[schreiben.uhr]
+fc = 16
+start = 0x0000
+felder = ["sekunde", "minute", "stunde", "tag", "monat", "jahr_2"]
+limit_schluessel = "0x0000"
+
+[schreiben.entsperren]
+fc = 6
+register = 0x0000
+wert = 6868
+limit_schluessel = "0x10000"

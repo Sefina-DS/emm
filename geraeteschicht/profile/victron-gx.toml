@@ -1,0 +1,1687 @@
+# Geräteprofil Victron GX (Cerbo/Venus OS) über Modbus TCP, Port 502. Nur LESEN, das Gerät wird nie beschrieben (nur Funktionscode 3).
+# Quelle der Registerbedeutung: Victron `dbus_modbustcp`, Dateien `attributes.csv` und `unitid2di.csv` (https://github.com/victronenergy/dbus_modbustcp), gelesen am 2026-12-20;
+# je Feld steht die Registernummer (`register`). Der Teiler der Datei (Spalte „scale“) ist hier der Kehrwert als `faktor`; ein negativer Teiler kehrt das Vorzeichen um.
+# Nicht aufgenommen sind schreibbare Einstellungen und Gerätetypen, deren Zeilen nicht gelesen wurden (Solarladeregler, Tank, Generator und weitere).
+# Eine Unit-Id des GX ist die Geräteinstanz (Unit 100 = Instanz 0 = Gesamtanlage; 204 bis 247 sind feste Anschlüsse laut `unitid2di.csv`); welcher Gerätetyp hinter einer Unit
+# liegt, zeigt die Signaturabfrage (`[[geraetetyp]]`: ein lesbares Register des Gerätetyps), die Kennung steht in Seriennummer und CustomName des Geräts.
+# Bestätigt am echten GX am 2026-12-20 (nachts, ein Zeitpunkt): Werte plausibel und gleich den Werten der Gesamtanlage bzw. der Geräte selbst.
+# Vorzeichen laut Datei: Netzleistung positiv = Bezug (wie die Shelly-Zähler).
+
+[profil]
+name = "victron-gx"
+art = "gateway"
+protokoll = "modbus-tcp"
+online_schwelle_s = 30
+nur_fc = [3]
+
+[[geraetetyp]]
+name = "system"
+beschreibung = "Gesamtanlage (nur Unit 100)"
+signatur = 800
+serie_adresse = 800
+serie_anzahl = 6
+
+[[geraetetyp]]
+name = "battery"
+beschreibung = "Batterie / Batteriemonitor"
+signatur = 266
+name_adresse = 1336
+name_anzahl = 8
+
+[[geraetetyp]]
+name = "grid"
+beschreibung = "Netzzähler"
+signatur = 2616
+serie_adresse = 2609
+serie_anzahl = 7
+name_adresse = 2650
+name_anzahl = 8
+
+[[geraetetyp]]
+name = "pvinverter"
+beschreibung = "PV-Wechselrichter"
+signatur = 1027
+serie_adresse = 1039
+serie_anzahl = 7
+name_adresse = 1070
+name_anzahl = 8
+
+[[geraetetyp]]
+name = "vebus"
+beschreibung = "VE.Bus-Gerät (Multi/Quattro)"
+signatur = 3
+name_adresse = 140
+name_anzahl = 8
+
+[[geraetetyp]]
+name = "multi"
+beschreibung = "Multi (RS, Multiplus-II GX): Register bekannt, noch kein Profil"
+signatur = 4500
+name_adresse = 4622
+name_anzahl = 8
+
+[[geraetetyp]]
+name = "acload"
+beschreibung = "AC-Last"
+signatur = 3910
+serie_adresse = 3903
+serie_anzahl = 7
+name_adresse = 3940
+name_anzahl = 8
+
+[[geraetetyp]]
+name = "temperature"
+beschreibung = "Temperatursensor"
+signatur = 3304
+name_adresse = 3320
+name_anzahl = 8
+
+[[block]]
+name = "system_1"
+geraetetyp = "system"
+unit = 100
+fc = 3
+start = 808
+anzahl = 59
+kodierung = "uint16"
+
+  [[block.feld]]
+  messpunkt = "pv_ac_aus_l1_w"
+  register = 808
+  index = 0
+  kodierung_feld = "uint16"
+  faktor = 1.0
+  einheit = "W"
+  status = "dokumentiert"
+  runden = 3
+
+  [[block.feld]]
+  messpunkt = "pv_ac_aus_l2_w"
+  register = 809
+  index = 1
+  kodierung_feld = "uint16"
+  faktor = 1.0
+  einheit = "W"
+  status = "dokumentiert"
+  runden = 3
+
+  [[block.feld]]
+  messpunkt = "pv_ac_aus_l3_w"
+  register = 810
+  index = 2
+  kodierung_feld = "uint16"
+  faktor = 1.0
+  einheit = "W"
+  status = "dokumentiert"
+  runden = 3
+
+  [[block.feld]]
+  messpunkt = "pv_ac_ein_l1_w"
+  register = 811
+  index = 3
+  kodierung_feld = "uint16"
+  faktor = 1.0
+  einheit = "W"
+  status = "dokumentiert"
+  runden = 3
+
+  [[block.feld]]
+  messpunkt = "pv_ac_ein_l2_w"
+  register = 812
+  index = 4
+  kodierung_feld = "uint16"
+  faktor = 1.0
+  einheit = "W"
+  status = "dokumentiert"
+  runden = 3
+
+  [[block.feld]]
+  messpunkt = "pv_ac_ein_l3_w"
+  register = 813
+  index = 5
+  kodierung_feld = "uint16"
+  faktor = 1.0
+  einheit = "W"
+  status = "dokumentiert"
+  runden = 3
+
+  [[block.feld]]
+  messpunkt = "verbrauch_l1_w"
+  register = 817
+  index = 9
+  kodierung_feld = "uint16"
+  faktor = 1.0
+  einheit = "W"
+  status = "dokumentiert"
+  runden = 3
+
+  [[block.feld]]
+  messpunkt = "verbrauch_l2_w"
+  register = 818
+  index = 10
+  kodierung_feld = "uint16"
+  faktor = 1.0
+  einheit = "W"
+  status = "dokumentiert"
+  runden = 3
+
+  [[block.feld]]
+  messpunkt = "verbrauch_l3_w"
+  register = 819
+  index = 11
+  kodierung_feld = "uint16"
+  faktor = 1.0
+  einheit = "W"
+  status = "dokumentiert"
+  runden = 3
+
+  [[block.feld]]
+  messpunkt = "anlage_netz_l1_w"
+  register = 820
+  index = 12
+  kodierung_feld = "int16"
+  faktor = 1.0
+  einheit = "W"
+  status = "dokumentiert"
+  runden = 3
+
+  [[block.feld]]
+  messpunkt = "anlage_netz_l2_w"
+  register = 821
+  index = 13
+  kodierung_feld = "int16"
+  faktor = 1.0
+  einheit = "W"
+  status = "dokumentiert"
+  runden = 3
+
+  [[block.feld]]
+  messpunkt = "anlage_netz_l3_w"
+  register = 822
+  index = 14
+  kodierung_feld = "int16"
+  faktor = 1.0
+  einheit = "W"
+  status = "dokumentiert"
+  runden = 3
+
+  [[block.feld]]
+  messpunkt = "ac_quelle"
+  register = 826
+  index = 18
+  kodierung_feld = "int16"
+  faktor = 1.0
+  einheit = ""
+  status = "dokumentiert"
+  runden = 3
+
+  [[block.feld]]
+  messpunkt = "akku_v"
+  register = 840
+  index = 32
+  kodierung_feld = "uint16"
+  faktor = 0.1
+  einheit = "V"
+  status = "dokumentiert"
+  runden = 3
+
+  [[block.feld]]
+  messpunkt = "akku_a"
+  register = 841
+  index = 33
+  kodierung_feld = "int16"
+  faktor = 0.1
+  einheit = "A"
+  status = "dokumentiert"
+  runden = 3
+
+  [[block.feld]]
+  messpunkt = "akku_w"
+  register = 842
+  index = 34
+  kodierung_feld = "int16"
+  faktor = 1.0
+  einheit = "W"
+  status = "dokumentiert"
+  runden = 3
+
+  [[block.feld]]
+  messpunkt = "akku_soc_prozent"
+  register = 843
+  index = 35
+  kodierung_feld = "uint16"
+  faktor = 1.0
+  einheit = "%"
+  status = "dokumentiert"
+  runden = 3
+
+  [[block.feld]]
+  messpunkt = "akku_zustand"
+  register = 844
+  index = 36
+  kodierung_feld = "uint16"
+  faktor = 1.0
+  einheit = ""
+  status = "dokumentiert"
+  runden = 3
+
+  [[block.feld]]
+  messpunkt = "pv_dc_w"
+  register = 850
+  index = 42
+  kodierung_feld = "uint16"
+  faktor = 1.0
+  einheit = "W"
+  status = "dokumentiert"
+  runden = 3
+
+  [[block.feld]]
+  messpunkt = "lader_dc_w"
+  register = 855
+  index = 47
+  kodierung_feld = "uint16"
+  faktor = 1.0
+  einheit = "W"
+  status = "dokumentiert"
+  runden = 3
+
+  [[block.feld]]
+  messpunkt = "system_dc_w"
+  register = 860
+  index = 52
+  kodierung_feld = "int16"
+  faktor = 1.0
+  einheit = "W"
+  status = "dokumentiert"
+  runden = 3
+
+  [[block.feld]]
+  messpunkt = "vebus_dc_a"
+  register = 865
+  index = 57
+  kodierung_feld = "int16"
+  faktor = 0.1
+  einheit = "A"
+  status = "dokumentiert"
+  runden = 3
+
+  [[block.feld]]
+  messpunkt = "vebus_dc_w"
+  register = 866
+  index = 58
+  kodierung_feld = "int16"
+  faktor = 1.0
+  einheit = "W"
+  status = "dokumentiert"
+  runden = 3
+
+[[block]]
+name = "system_2"
+geraetetyp = "system"
+unit = 100
+fc = 3
+start = 872
+anzahl = 12
+kodierung = "uint16"
+
+  [[block.feld]]
+  messpunkt = "verbrauch_eingang_l1_w"
+  register = 872
+  index = 0
+  kodierung_feld = "int32_hw"
+  faktor = 1.0
+  einheit = "W"
+  status = "dokumentiert"
+  runden = 3
+
+  [[block.feld]]
+  messpunkt = "verbrauch_eingang_l2_w"
+  register = 874
+  index = 1
+  kodierung_feld = "int32_hw"
+  faktor = 1.0
+  einheit = "W"
+  status = "dokumentiert"
+  runden = 3
+
+  [[block.feld]]
+  messpunkt = "verbrauch_eingang_l3_w"
+  register = 876
+  index = 2
+  kodierung_feld = "int32_hw"
+  faktor = 1.0
+  einheit = "W"
+  status = "dokumentiert"
+  runden = 3
+
+  [[block.feld]]
+  messpunkt = "verbrauch_ausgang_l1_w"
+  register = 878
+  index = 3
+  kodierung_feld = "int32_hw"
+  faktor = 1.0
+  einheit = "W"
+  status = "dokumentiert"
+  runden = 3
+
+  [[block.feld]]
+  messpunkt = "verbrauch_ausgang_l2_w"
+  register = 880
+  index = 4
+  kodierung_feld = "int32_hw"
+  faktor = 1.0
+  einheit = "W"
+  status = "dokumentiert"
+  runden = 3
+
+  [[block.feld]]
+  messpunkt = "verbrauch_ausgang_l3_w"
+  register = 882
+  index = 5
+  kodierung_feld = "int32_hw"
+  faktor = 1.0
+  einheit = "W"
+  status = "dokumentiert"
+  runden = 3
+
+[[block]]
+name = "battery_1"
+geraetetyp = "battery"
+fc = 3
+start = 258
+anzahl = 9
+kodierung = "uint16"
+
+  [[block.feld]]
+  messpunkt = "bat_leistung_w"
+  register = 258
+  index = 0
+  kodierung_feld = "int16"
+  faktor = 1.0
+  einheit = "W"
+  status = "dokumentiert"
+  runden = 3
+
+  [[block.feld]]
+  messpunkt = "bat_spannung_v"
+  register = 259
+  index = 1
+  kodierung_feld = "uint16"
+  faktor = 0.01
+  einheit = "V"
+  status = "dokumentiert"
+  runden = 3
+
+  [[block.feld]]
+  messpunkt = "bat_strom_a"
+  register = 261
+  index = 3
+  kodierung_feld = "int16"
+  faktor = 0.1
+  einheit = "A"
+  status = "dokumentiert"
+  runden = 3
+
+  [[block.feld]]
+  messpunkt = "bat_temperatur_c"
+  register = 262
+  index = 4
+  kodierung_feld = "int16"
+  faktor = 0.1
+  einheit = "°C"
+  status = "dokumentiert"
+  runden = 3
+
+  [[block.feld]]
+  messpunkt = "bat_verbrauchte_ah"
+  register = 265
+  index = 7
+  kodierung_feld = "uint16"
+  faktor = -0.1
+  einheit = "Ah"
+  status = "dokumentiert"
+  runden = 3
+
+  [[block.feld]]
+  messpunkt = "bat_soc_prozent"
+  register = 266
+  index = 8
+  kodierung_feld = "uint16"
+  faktor = 0.1
+  einheit = "%"
+  status = "dokumentiert"
+  runden = 3
+
+[[block]]
+name = "battery_2"
+geraetetyp = "battery"
+fc = 3
+start = 303
+anzahl = 7
+kodierung = "uint16"
+
+  [[block.feld]]
+  messpunkt = "bat_restzeit_s"
+  register = 303
+  index = 0
+  kodierung_feld = "uint16"
+  faktor = 100.0
+  einheit = "s"
+  status = "dokumentiert"
+  runden = 3
+
+  [[block.feld]]
+  messpunkt = "bat_soh_prozent"
+  register = 304
+  index = 1
+  kodierung_feld = "uint16"
+  faktor = 0.1
+  einheit = "%"
+  status = "dokumentiert"
+  runden = 3
+
+  [[block.feld]]
+  messpunkt = "bat_ladespannung_max_v"
+  register = 305
+  index = 2
+  kodierung_feld = "uint16"
+  faktor = 0.1
+  einheit = "V"
+  status = "dokumentiert"
+  runden = 3
+
+  [[block.feld]]
+  messpunkt = "bat_entladespannung_min_v"
+  register = 306
+  index = 3
+  kodierung_feld = "uint16"
+  faktor = 0.1
+  einheit = "V"
+  status = "dokumentiert"
+  runden = 3
+
+  [[block.feld]]
+  messpunkt = "bat_ladestrom_max_a"
+  register = 307
+  index = 4
+  kodierung_feld = "uint16"
+  faktor = 0.1
+  einheit = "A"
+  status = "dokumentiert"
+  runden = 3
+
+  [[block.feld]]
+  messpunkt = "bat_entladestrom_max_a"
+  register = 308
+  index = 5
+  kodierung_feld = "uint16"
+  faktor = 0.1
+  einheit = "A"
+  status = "dokumentiert"
+  runden = 3
+
+  [[block.feld]]
+  messpunkt = "bat_kapazitaet_ah"
+  register = 309
+  index = 6
+  kodierung_feld = "uint16"
+  faktor = 0.1
+  einheit = "Ah"
+  status = "dokumentiert"
+  runden = 3
+
+[[block]]
+name = "battery_3"
+geraetetyp = "battery"
+fc = 3
+start = 1282
+anzahl = 10
+kodierung = "uint16"
+
+  [[block.feld]]
+  messpunkt = "bat_status"
+  register = 1282
+  index = 0
+  kodierung_feld = "uint16"
+  faktor = 1.0
+  einheit = ""
+  status = "dokumentiert"
+  runden = 3
+
+  [[block.feld]]
+  messpunkt = "bat_fehlercode"
+  register = 1283
+  index = 1
+  kodierung_feld = "uint16"
+  faktor = 1.0
+  einheit = ""
+  status = "dokumentiert"
+  runden = 3
+
+  [[block.feld]]
+  messpunkt = "bat_systemschalter"
+  register = 1284
+  index = 2
+  kodierung_feld = "uint16"
+  faktor = 1.0
+  einheit = ""
+  status = "dokumentiert"
+  runden = 3
+
+  [[block.feld]]
+  messpunkt = "bat_balancing"
+  register = 1285
+  index = 3
+  kodierung_feld = "uint16"
+  faktor = 1.0
+  einheit = ""
+  status = "dokumentiert"
+  runden = 3
+
+  [[block.feld]]
+  messpunkt = "bat_anzahl_batterien"
+  register = 1286
+  index = 4
+  kodierung_feld = "uint16"
+  faktor = 1.0
+  einheit = ""
+  status = "dokumentiert"
+  runden = 3
+
+  [[block.feld]]
+  messpunkt = "bat_parallel"
+  register = 1287
+  index = 5
+  kodierung_feld = "uint16"
+  faktor = 1.0
+  einheit = ""
+  status = "dokumentiert"
+  runden = 3
+
+  [[block.feld]]
+  messpunkt = "bat_seriell"
+  register = 1288
+  index = 6
+  kodierung_feld = "uint16"
+  faktor = 1.0
+  einheit = ""
+  status = "dokumentiert"
+  runden = 3
+
+  [[block.feld]]
+  messpunkt = "bat_zellen_je_batterie"
+  register = 1289
+  index = 7
+  kodierung_feld = "uint16"
+  faktor = 1.0
+  einheit = ""
+  status = "dokumentiert"
+  runden = 3
+
+  [[block.feld]]
+  messpunkt = "bat_zelle_min_v"
+  register = 1290
+  index = 8
+  kodierung_feld = "uint16"
+  faktor = 0.01
+  einheit = "V"
+  status = "dokumentiert"
+  runden = 3
+
+  [[block.feld]]
+  messpunkt = "bat_zelle_max_v"
+  register = 1291
+  index = 9
+  kodierung_feld = "uint16"
+  faktor = 0.01
+  einheit = "V"
+  status = "dokumentiert"
+  runden = 3
+
+[[block]]
+name = "battery_4"
+geraetetyp = "battery"
+fc = 3
+start = 1297
+anzahl = 2
+kodierung = "uint16"
+
+  [[block.feld]]
+  messpunkt = "bat_laden_erlaubt"
+  register = 1297
+  index = 0
+  kodierung_feld = "uint16"
+  faktor = 1.0
+  einheit = ""
+  status = "dokumentiert"
+  runden = 3
+
+  [[block.feld]]
+  messpunkt = "bat_entladen_erlaubt"
+  register = 1298
+  index = 1
+  kodierung_feld = "uint16"
+  faktor = 1.0
+  einheit = ""
+  status = "dokumentiert"
+  runden = 3
+
+[[block]]
+name = "grid_1"
+geraetetyp = "grid"
+fc = 3
+start = 2600
+anzahl = 49
+kodierung = "uint16"
+
+  [[block.feld]]
+  messpunkt = "netz_l1_w"
+  register = 2600
+  index = 0
+  kodierung_feld = "int16"
+  faktor = 1.0
+  einheit = "W"
+  status = "dokumentiert"
+  runden = 3
+
+  [[block.feld]]
+  messpunkt = "netz_l2_w"
+  register = 2601
+  index = 1
+  kodierung_feld = "int16"
+  faktor = 1.0
+  einheit = "W"
+  status = "dokumentiert"
+  runden = 3
+
+  [[block.feld]]
+  messpunkt = "netz_l3_w"
+  register = 2602
+  index = 2
+  kodierung_feld = "int16"
+  faktor = 1.0
+  einheit = "W"
+  status = "dokumentiert"
+  runden = 3
+
+  [[block.feld]]
+  messpunkt = "netz_u_l1_v"
+  register = 2616
+  index = 16
+  kodierung_feld = "uint16"
+  faktor = 0.1
+  einheit = "V"
+  status = "dokumentiert"
+  runden = 3
+
+  [[block.feld]]
+  messpunkt = "netz_i_l1_a"
+  register = 2617
+  index = 17
+  kodierung_feld = "int16"
+  faktor = 0.1
+  einheit = "A"
+  status = "dokumentiert"
+  runden = 3
+
+  [[block.feld]]
+  messpunkt = "netz_u_l2_v"
+  register = 2618
+  index = 18
+  kodierung_feld = "uint16"
+  faktor = 0.1
+  einheit = "V"
+  status = "dokumentiert"
+  runden = 3
+
+  [[block.feld]]
+  messpunkt = "netz_i_l2_a"
+  register = 2619
+  index = 19
+  kodierung_feld = "int16"
+  faktor = 0.1
+  einheit = "A"
+  status = "dokumentiert"
+  runden = 3
+
+  [[block.feld]]
+  messpunkt = "netz_u_l3_v"
+  register = 2620
+  index = 20
+  kodierung_feld = "uint16"
+  faktor = 0.1
+  einheit = "V"
+  status = "dokumentiert"
+  runden = 3
+
+  [[block.feld]]
+  messpunkt = "netz_i_l3_a"
+  register = 2621
+  index = 21
+  kodierung_feld = "int16"
+  faktor = 0.1
+  einheit = "A"
+  status = "dokumentiert"
+  runden = 3
+
+  [[block.feld]]
+  messpunkt = "netz_bezug_kwh"
+  register = 2634
+  index = 17
+  kodierung_feld = "uint32_hw"
+  faktor = 0.01
+  einheit = "kWh"
+  status = "dokumentiert"
+  runden = 3
+
+  [[block.feld]]
+  messpunkt = "netz_einspeisung_kwh"
+  register = 2636
+  index = 18
+  kodierung_feld = "uint32_hw"
+  faktor = 0.01
+  einheit = "kWh"
+  status = "dokumentiert"
+  runden = 3
+
+  [[block.feld]]
+  messpunkt = "netz_l1_w_32"
+  register = 2638
+  index = 19
+  kodierung_feld = "int32_hw"
+  faktor = 1.0
+  einheit = "W"
+  status = "dokumentiert"
+  runden = 3
+
+  [[block.feld]]
+  messpunkt = "netz_l2_w_32"
+  register = 2640
+  index = 20
+  kodierung_feld = "int32_hw"
+  faktor = 1.0
+  einheit = "W"
+  status = "dokumentiert"
+  runden = 3
+
+  [[block.feld]]
+  messpunkt = "netz_l3_w_32"
+  register = 2642
+  index = 21
+  kodierung_feld = "int32_hw"
+  faktor = 1.0
+  einheit = "W"
+  status = "dokumentiert"
+  runden = 3
+
+  [[block.feld]]
+  messpunkt = "netz_f_hz"
+  register = 2644
+  index = 44
+  kodierung_feld = "uint16"
+  faktor = 0.01
+  einheit = "Hz"
+  status = "dokumentiert"
+  runden = 3
+
+  [[block.feld]]
+  messpunkt = "netz_pf_l1"
+  register = 2645
+  index = 45
+  kodierung_feld = "int16"
+  faktor = 0.001
+  einheit = ""
+  status = "dokumentiert"
+  runden = 3
+
+  [[block.feld]]
+  messpunkt = "netz_pf_l2"
+  register = 2646
+  index = 46
+  kodierung_feld = "int16"
+  faktor = 0.001
+  einheit = ""
+  status = "dokumentiert"
+  runden = 3
+
+  [[block.feld]]
+  messpunkt = "netz_pf_l3"
+  register = 2647
+  index = 47
+  kodierung_feld = "int16"
+  faktor = 0.001
+  einheit = ""
+  status = "dokumentiert"
+  runden = 3
+
+  [[block.feld]]
+  messpunkt = "netz_pf"
+  register = 2648
+  index = 48
+  kodierung_feld = "int16"
+  faktor = 0.001
+  einheit = ""
+  status = "dokumentiert"
+  runden = 3
+
+[[block]]
+name = "pvinverter_1"
+geraetetyp = "pvinverter"
+fc = 3
+start = 1026
+anzahl = 39
+kodierung = "uint16"
+
+  [[block.feld]]
+  messpunkt = "pv_position"
+  register = 1026
+  index = 0
+  kodierung_feld = "uint16"
+  faktor = 1.0
+  einheit = ""
+  status = "dokumentiert"
+  runden = 3
+
+  [[block.feld]]
+  messpunkt = "pv_u_l1_v"
+  register = 1027
+  index = 1
+  kodierung_feld = "uint16"
+  faktor = 0.1
+  einheit = "V"
+  status = "dokumentiert"
+  runden = 3
+
+  [[block.feld]]
+  messpunkt = "pv_i_l1_a"
+  register = 1028
+  index = 2
+  kodierung_feld = "int16"
+  faktor = 0.1
+  einheit = "A"
+  status = "dokumentiert"
+  runden = 3
+
+  [[block.feld]]
+  messpunkt = "pv_u_l2_v"
+  register = 1031
+  index = 5
+  kodierung_feld = "uint16"
+  faktor = 0.1
+  einheit = "V"
+  status = "dokumentiert"
+  runden = 3
+
+  [[block.feld]]
+  messpunkt = "pv_i_l2_a"
+  register = 1032
+  index = 6
+  kodierung_feld = "int16"
+  faktor = 0.1
+  einheit = "A"
+  status = "dokumentiert"
+  runden = 3
+
+  [[block.feld]]
+  messpunkt = "pv_u_l3_v"
+  register = 1035
+  index = 9
+  kodierung_feld = "uint16"
+  faktor = 0.1
+  einheit = "V"
+  status = "dokumentiert"
+  runden = 3
+
+  [[block.feld]]
+  messpunkt = "pv_i_l3_a"
+  register = 1036
+  index = 10
+  kodierung_feld = "int16"
+  faktor = 0.1
+  einheit = "A"
+  status = "dokumentiert"
+  runden = 3
+
+  [[block.feld]]
+  messpunkt = "pv_energie_l1_kwh"
+  register = 1046
+  index = 10
+  kodierung_feld = "uint32_hw"
+  faktor = 0.01
+  einheit = "kWh"
+  status = "dokumentiert"
+  runden = 3
+
+  [[block.feld]]
+  messpunkt = "pv_energie_l2_kwh"
+  register = 1048
+  index = 11
+  kodierung_feld = "uint32_hw"
+  faktor = 0.01
+  einheit = "kWh"
+  status = "dokumentiert"
+  runden = 3
+
+  [[block.feld]]
+  messpunkt = "pv_energie_l3_kwh"
+  register = 1050
+  index = 12
+  kodierung_feld = "uint32_hw"
+  faktor = 0.01
+  einheit = "kWh"
+  status = "dokumentiert"
+  runden = 3
+
+  [[block.feld]]
+  messpunkt = "pv_l1_w"
+  register = 1058
+  index = 16
+  kodierung_feld = "uint32_hw"
+  faktor = 1.0
+  einheit = "W"
+  status = "dokumentiert"
+  runden = 3
+
+  [[block.feld]]
+  messpunkt = "pv_l2_w"
+  register = 1060
+  index = 17
+  kodierung_feld = "uint32_hw"
+  faktor = 1.0
+  einheit = "W"
+  status = "dokumentiert"
+  runden = 3
+
+  [[block.feld]]
+  messpunkt = "pv_l3_w"
+  register = 1062
+  index = 18
+  kodierung_feld = "uint32_hw"
+  faktor = 1.0
+  einheit = "W"
+  status = "dokumentiert"
+  runden = 3
+
+  [[block.feld]]
+  messpunkt = "pv_f_hz"
+  register = 1064
+  index = 38
+  kodierung_feld = "uint16"
+  faktor = 0.01
+  einheit = "Hz"
+  status = "dokumentiert"
+  runden = 3
+
+[[block]]
+name = "vebus_1"
+geraetetyp = "vebus"
+fc = 3
+start = 3
+anzahl = 31
+kodierung = "uint16"
+
+  [[block.feld]]
+  messpunkt = "vb_ein_u_l1_v"
+  register = 3
+  index = 0
+  kodierung_feld = "uint16"
+  faktor = 0.1
+  einheit = "V"
+  status = "dokumentiert"
+  runden = 3
+
+  [[block.feld]]
+  messpunkt = "vb_ein_u_l2_v"
+  register = 4
+  index = 1
+  kodierung_feld = "uint16"
+  faktor = 0.1
+  einheit = "V"
+  status = "dokumentiert"
+  runden = 3
+
+  [[block.feld]]
+  messpunkt = "vb_ein_u_l3_v"
+  register = 5
+  index = 2
+  kodierung_feld = "uint16"
+  faktor = 0.1
+  einheit = "V"
+  status = "dokumentiert"
+  runden = 3
+
+  [[block.feld]]
+  messpunkt = "vb_ein_i_l1_a"
+  register = 6
+  index = 3
+  kodierung_feld = "int16"
+  faktor = 0.1
+  einheit = "A"
+  status = "dokumentiert"
+  runden = 3
+
+  [[block.feld]]
+  messpunkt = "vb_ein_i_l2_a"
+  register = 7
+  index = 4
+  kodierung_feld = "int16"
+  faktor = 0.1
+  einheit = "A"
+  status = "dokumentiert"
+  runden = 3
+
+  [[block.feld]]
+  messpunkt = "vb_ein_i_l3_a"
+  register = 8
+  index = 5
+  kodierung_feld = "int16"
+  faktor = 0.1
+  einheit = "A"
+  status = "dokumentiert"
+  runden = 3
+
+  [[block.feld]]
+  messpunkt = "vb_ein_f_l1_hz"
+  register = 9
+  index = 6
+  kodierung_feld = "int16"
+  faktor = 0.01
+  einheit = "Hz"
+  status = "dokumentiert"
+  runden = 3
+
+  [[block.feld]]
+  messpunkt = "vb_ein_p_l1_w"
+  register = 12
+  index = 9
+  kodierung_feld = "int16"
+  faktor = 10.0
+  einheit = "W"
+  status = "dokumentiert"
+  runden = 3
+
+  [[block.feld]]
+  messpunkt = "vb_ein_p_l2_w"
+  register = 13
+  index = 10
+  kodierung_feld = "int16"
+  faktor = 10.0
+  einheit = "W"
+  status = "dokumentiert"
+  runden = 3
+
+  [[block.feld]]
+  messpunkt = "vb_ein_p_l3_w"
+  register = 14
+  index = 11
+  kodierung_feld = "int16"
+  faktor = 10.0
+  einheit = "W"
+  status = "dokumentiert"
+  runden = 3
+
+  [[block.feld]]
+  messpunkt = "vb_aus_u_l1_v"
+  register = 15
+  index = 12
+  kodierung_feld = "uint16"
+  faktor = 0.1
+  einheit = "V"
+  status = "dokumentiert"
+  runden = 3
+
+  [[block.feld]]
+  messpunkt = "vb_aus_u_l2_v"
+  register = 16
+  index = 13
+  kodierung_feld = "uint16"
+  faktor = 0.1
+  einheit = "V"
+  status = "dokumentiert"
+  runden = 3
+
+  [[block.feld]]
+  messpunkt = "vb_aus_u_l3_v"
+  register = 17
+  index = 14
+  kodierung_feld = "uint16"
+  faktor = 0.1
+  einheit = "V"
+  status = "dokumentiert"
+  runden = 3
+
+  [[block.feld]]
+  messpunkt = "vb_aus_i_l1_a"
+  register = 18
+  index = 15
+  kodierung_feld = "int16"
+  faktor = 0.1
+  einheit = "A"
+  status = "dokumentiert"
+  runden = 3
+
+  [[block.feld]]
+  messpunkt = "vb_aus_i_l2_a"
+  register = 19
+  index = 16
+  kodierung_feld = "int16"
+  faktor = 0.1
+  einheit = "A"
+  status = "dokumentiert"
+  runden = 3
+
+  [[block.feld]]
+  messpunkt = "vb_aus_i_l3_a"
+  register = 20
+  index = 17
+  kodierung_feld = "int16"
+  faktor = 0.1
+  einheit = "A"
+  status = "dokumentiert"
+  runden = 3
+
+  [[block.feld]]
+  messpunkt = "vb_aus_f_l1_hz"
+  register = 21
+  index = 18
+  kodierung_feld = "int16"
+  faktor = 0.01
+  einheit = "Hz"
+  status = "dokumentiert"
+  runden = 3
+
+  [[block.feld]]
+  messpunkt = "vb_eingang_strombegrenzung_a"
+  register = 22
+  index = 19
+  kodierung_feld = "int16"
+  faktor = 0.1
+  einheit = "A"
+  status = "dokumentiert"
+  runden = 3
+
+  [[block.feld]]
+  messpunkt = "vb_aus_p_l1_w"
+  register = 23
+  index = 20
+  kodierung_feld = "int16"
+  faktor = 10.0
+  einheit = "W"
+  status = "dokumentiert"
+  runden = 3
+
+  [[block.feld]]
+  messpunkt = "vb_aus_p_l2_w"
+  register = 24
+  index = 21
+  kodierung_feld = "int16"
+  faktor = 10.0
+  einheit = "W"
+  status = "dokumentiert"
+  runden = 3
+
+  [[block.feld]]
+  messpunkt = "vb_aus_p_l3_w"
+  register = 25
+  index = 22
+  kodierung_feld = "int16"
+  faktor = 10.0
+  einheit = "W"
+  status = "dokumentiert"
+  runden = 3
+
+  [[block.feld]]
+  messpunkt = "vb_dc_v"
+  register = 26
+  index = 23
+  kodierung_feld = "uint16"
+  faktor = 0.01
+  einheit = "V"
+  status = "dokumentiert"
+  runden = 3
+
+  [[block.feld]]
+  messpunkt = "vb_dc_a"
+  register = 27
+  index = 24
+  kodierung_feld = "int16"
+  faktor = 0.1
+  einheit = "A"
+  status = "dokumentiert"
+  runden = 3
+
+  [[block.feld]]
+  messpunkt = "vb_phasen"
+  register = 28
+  index = 25
+  kodierung_feld = "uint16"
+  faktor = 1.0
+  einheit = ""
+  status = "dokumentiert"
+  runden = 3
+
+  [[block.feld]]
+  messpunkt = "vb_aktiver_eingang"
+  register = 29
+  index = 26
+  kodierung_feld = "uint16"
+  faktor = 1.0
+  einheit = ""
+  status = "dokumentiert"
+  runden = 3
+
+  [[block.feld]]
+  messpunkt = "vb_soc_prozent"
+  register = 30
+  index = 27
+  kodierung_feld = "uint16"
+  faktor = 0.1
+  einheit = "%"
+  status = "dokumentiert"
+  runden = 3
+
+  [[block.feld]]
+  messpunkt = "vb_zustand"
+  register = 31
+  index = 28
+  kodierung_feld = "uint16"
+  faktor = 1.0
+  einheit = ""
+  status = "dokumentiert"
+  runden = 3
+
+  [[block.feld]]
+  messpunkt = "vb_fehler"
+  register = 32
+  index = 29
+  kodierung_feld = "uint16"
+  faktor = 1.0
+  einheit = ""
+  status = "dokumentiert"
+  runden = 3
+
+  [[block.feld]]
+  messpunkt = "vb_modus"
+  register = 33
+  index = 30
+  kodierung_feld = "uint16"
+  faktor = 1.0
+  einheit = ""
+  status = "dokumentiert"
+  runden = 3
+
+[[block]]
+name = "vebus_2"
+geraetetyp = "vebus"
+fc = 3
+start = 57
+anzahl = 5
+kodierung = "uint16"
+
+  [[block.feld]]
+  messpunkt = "vb_bms_laden_erlaubt"
+  register = 57
+  index = 0
+  kodierung_feld = "uint16"
+  faktor = 1.0
+  einheit = ""
+  status = "dokumentiert"
+  runden = 3
+
+  [[block.feld]]
+  messpunkt = "vb_bms_entladen_erlaubt"
+  register = 58
+  index = 1
+  kodierung_feld = "uint16"
+  faktor = 1.0
+  einheit = ""
+  status = "dokumentiert"
+  runden = 3
+
+  [[block.feld]]
+  messpunkt = "vb_bms_erwartet"
+  register = 59
+  index = 2
+  kodierung_feld = "uint16"
+  faktor = 1.0
+  einheit = ""
+  status = "dokumentiert"
+  runden = 3
+
+  [[block.feld]]
+  messpunkt = "vb_bms_fehler"
+  register = 60
+  index = 3
+  kodierung_feld = "uint16"
+  faktor = 1.0
+  einheit = ""
+  status = "dokumentiert"
+  runden = 3
+
+  [[block.feld]]
+  messpunkt = "vb_dc_temperatur_c"
+  register = 61
+  index = 4
+  kodierung_feld = "int16"
+  faktor = 0.1
+  einheit = "°C"
+  status = "dokumentiert"
+  runden = 3
+
+[[block]]
+name = "vebus_3"
+geraetetyp = "vebus"
+fc = 3
+start = 63
+anzahl = 2
+kodierung = "uint16"
+
+  [[block.feld]]
+  messpunkt = "vb_alarm_phasenfolge"
+  register = 63
+  index = 0
+  kodierung_feld = "uint16"
+  faktor = 1.0
+  einheit = ""
+  status = "dokumentiert"
+  runden = 3
+
+  [[block.feld]]
+  messpunkt = "vb_alarm_netzausfall"
+  register = 64
+  index = 1
+  kodierung_feld = "int16"
+  faktor = 1.0
+  einheit = ""
+  status = "dokumentiert"
+  runden = 3
+
+[[block]]
+name = "vebus_4"
+geraetetyp = "vebus"
+fc = 3
+start = 130
+anzahl = 2
+kodierung = "uint16"
+
+  [[block.feld]]
+  messpunkt = "vb_nennleistung_w"
+  register = 130
+  index = 0
+  kodierung_feld = "uint32_hw"
+  faktor = 1.0
+  einheit = "W"
+  status = "dokumentiert"
+  runden = 3
+
+[[block]]
+name = "acload_1"
+geraetetyp = "acload"
+fc = 3
+start = 3900
+anzahl = 3
+kodierung = "uint16"
+
+  [[block.feld]]
+  messpunkt = "last_l1_w_16"
+  register = 3900
+  index = 0
+  kodierung_feld = "int16"
+  faktor = 1.0
+  einheit = "W"
+  status = "dokumentiert"
+  runden = 3
+
+  [[block.feld]]
+  messpunkt = "last_l2_w_16"
+  register = 3901
+  index = 1
+  kodierung_feld = "int16"
+  faktor = 1.0
+  einheit = "W"
+  status = "dokumentiert"
+  runden = 3
+
+  [[block.feld]]
+  messpunkt = "last_l3_w_16"
+  register = 3902
+  index = 2
+  kodierung_feld = "int16"
+  faktor = 1.0
+  einheit = "W"
+  status = "dokumentiert"
+  runden = 3
+
+[[block]]
+name = "acload_2"
+geraetetyp = "acload"
+fc = 3
+start = 3910
+anzahl = 13
+kodierung = "uint16"
+
+  [[block.feld]]
+  messpunkt = "last_u_l1_v"
+  register = 3910
+  index = 0
+  kodierung_feld = "uint16"
+  faktor = 0.1
+  einheit = "V"
+  status = "dokumentiert"
+  runden = 3
+
+  [[block.feld]]
+  messpunkt = "last_i_l1_a"
+  register = 3911
+  index = 1
+  kodierung_feld = "int16"
+  faktor = 0.1
+  einheit = "A"
+  status = "dokumentiert"
+  runden = 3
+
+  [[block.feld]]
+  messpunkt = "last_u_l2_v"
+  register = 3912
+  index = 2
+  kodierung_feld = "uint16"
+  faktor = 0.1
+  einheit = "V"
+  status = "dokumentiert"
+  runden = 3
+
+  [[block.feld]]
+  messpunkt = "last_i_l2_a"
+  register = 3913
+  index = 3
+  kodierung_feld = "int16"
+  faktor = 0.1
+  einheit = "A"
+  status = "dokumentiert"
+  runden = 3
+
+  [[block.feld]]
+  messpunkt = "last_u_l3_v"
+  register = 3914
+  index = 4
+  kodierung_feld = "uint16"
+  faktor = 0.1
+  einheit = "V"
+  status = "dokumentiert"
+  runden = 3
+
+  [[block.feld]]
+  messpunkt = "last_i_l3_a"
+  register = 3915
+  index = 5
+  kodierung_feld = "int16"
+  faktor = 0.1
+  einheit = "A"
+  status = "dokumentiert"
+  runden = 3
+
+  [[block.feld]]
+  messpunkt = "last_energie_l1_kwh"
+  register = 3916
+  index = 3
+  kodierung_feld = "uint32_hw"
+  faktor = 0.01
+  einheit = "kWh"
+  status = "dokumentiert"
+  runden = 3
+
+  [[block.feld]]
+  messpunkt = "last_energie_l2_kwh"
+  register = 3918
+  index = 4
+  kodierung_feld = "uint32_hw"
+  faktor = 0.01
+  einheit = "kWh"
+  status = "dokumentiert"
+  runden = 3
+
+  [[block.feld]]
+  messpunkt = "last_energie_l3_kwh"
+  register = 3920
+  index = 5
+  kodierung_feld = "uint32_hw"
+  faktor = 0.01
+  einheit = "kWh"
+  status = "dokumentiert"
+  runden = 3
+
+  [[block.feld]]
+  messpunkt = "last_f_hz"
+  register = 3922
+  index = 12
+  kodierung_feld = "uint16"
+  faktor = 0.01
+  einheit = "Hz"
+  status = "dokumentiert"
+  runden = 3
+
+[[block]]
+name = "acload_3"
+geraetetyp = "acload"
+fc = 3
+start = 3924
+anzahl = 10
+kodierung = "uint16"
+
+  [[block.feld]]
+  messpunkt = "last_l1_w"
+  register = 3924
+  index = 0
+  kodierung_feld = "int32_hw"
+  faktor = 1.0
+  einheit = "W"
+  status = "dokumentiert"
+  runden = 3
+
+  [[block.feld]]
+  messpunkt = "last_l2_w"
+  register = 3926
+  index = 1
+  kodierung_feld = "int32_hw"
+  faktor = 1.0
+  einheit = "W"
+  status = "dokumentiert"
+  runden = 3
+
+  [[block.feld]]
+  messpunkt = "last_l3_w"
+  register = 3928
+  index = 2
+  kodierung_feld = "int32_hw"
+  faktor = 1.0
+  einheit = "W"
+  status = "dokumentiert"
+  runden = 3
+
+  [[block.feld]]
+  messpunkt = "last_pf_l1"
+  register = 3930
+  index = 6
+  kodierung_feld = "int16"
+  faktor = 0.001
+  einheit = ""
+  status = "dokumentiert"
+  runden = 3
+
+  [[block.feld]]
+  messpunkt = "last_pf_l2"
+  register = 3931
+  index = 7
+  kodierung_feld = "int16"
+  faktor = 0.001
+  einheit = ""
+  status = "dokumentiert"
+  runden = 3
+
+  [[block.feld]]
+  messpunkt = "last_pf_l3"
+  register = 3932
+  index = 8
+  kodierung_feld = "int16"
+  faktor = 0.001
+  einheit = ""
+  status = "dokumentiert"
+  runden = 3
+
+  [[block.feld]]
+  messpunkt = "last_pf"
+  register = 3933
+  index = 9
+  kodierung_feld = "int16"
+  faktor = 0.001
+  einheit = ""
+  status = "dokumentiert"
+  runden = 3
+
+[[block]]
+name = "temperature_1"
+geraetetyp = "temperature"
+fc = 3
+start = 3300
+anzahl = 6
+kodierung = "uint16"
+
+  [[block.feld]]
+  messpunkt = "temp_produkt_id"
+  register = 3300
+  index = 0
+  kodierung_feld = "uint16"
+  faktor = 1.0
+  einheit = ""
+  status = "dokumentiert"
+  runden = 3
+
+  [[block.feld]]
+  messpunkt = "temp_typ"
+  register = 3303
+  index = 3
+  kodierung_feld = "uint16"
+  faktor = 1.0
+  einheit = ""
+  status = "dokumentiert"
+  runden = 3
+
+  [[block.feld]]
+  messpunkt = "temp_c"
+  register = 3304
+  index = 4
+  kodierung_feld = "int16"
+  faktor = 0.01
+  einheit = "°C"
+  status = "dokumentiert"
+  runden = 3
+
+  [[block.feld]]
+  messpunkt = "temp_status"
+  register = 3305
+  index = 5
+  kodierung_feld = "uint16"
+  faktor = 1.0
+  einheit = ""
+  status = "dokumentiert"
+  runden = 3

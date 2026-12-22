@@ -1,0 +1,15 @@
+[Unit]
+Description=EMM Log-Pflege und Tagesbericht (Komprimieren alter Dateien, Bericht für gestern)
+After=local-fs.target
+RequiresMountsFor=/mnt/emmdata
+
+[Service]
+Type=oneshot
+User=emm
+UMask=0002
+# Die Kernel-Meldungen für den USB-Bericht liest der Dienst über die Gruppe systemd-journal (kein sudo nötig)
+SupplementaryGroups=systemd-journal
+ExecStart=/usr/bin/python3 /opt/emm-log-pflege/emm_log_pflege.py
+Nice=15
+IOSchedulingClass=idle
+TimeoutStartSec=2h

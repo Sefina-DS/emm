@@ -1,0 +1,163 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="icon" href="/favicon.ico" sizes="any">
+<link rel="icon" type="image/png" sizes="32x32" href="/icon-32.png">
+<link rel="apple-touch-icon" href="/apple-touch-icon.png">
+<title>EMM, Informationen</title>
+<style>
+:root {
+  --bg: #f3f5f8; --karte: #ffffff; --text: #1b2430; --leise: #6a7685; --linie: #e1e6ed;
+  --haus: #3b82f6; --warn: #dc2626; --ok: #16a34a;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #0f141b; --karte: #19212b; --text: #e8edf3; --leise: #8c99a8; --linie: #2a3441;
+    --haus: #5b9bff; --warn: #f06060; --ok: #34d17a;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #0f141b; --karte: #19212b; --text: #e8edf3; --leise: #8c99a8; --linie: #2a3441;
+  --haus: #5b9bff; --warn: #f06060; --ok: #34d17a;
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--text); font: 16px/1.4 system-ui, -apple-system, "Segoe UI", sans-serif; }
+.seite { max-width: 1000px; margin: 0 auto; padding: 16px; }
+header { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 16px; }
+h1 { font-size: 1.25rem; margin: 0; font-weight: 650; }
+.kopfmarke { display: flex; align-items: center; gap: 12px; min-width: 0; }
+.kopfmarke a { display: block; line-height: 0; border-radius: 8px; }
+.kopfmarke img { height: 44px; width: auto; display: block; }
+h2 { font-size: 1rem; margin: 0 0 8px; }
+.karte { background: var(--karte); border: 1px solid var(--linie); border-radius: 14px; padding: 14px 16px; margin-bottom: 12px; }
+.leise { color: var(--leise); font-size: .85rem; }
+.fehler-text { color: var(--warn); }
+.marke { font-size: .72rem; padding: 2px 8px; border-radius: 99px; border: 1px solid var(--linie); color: var(--leise); font-weight: 400; margin-left: 6px; }
+.ereignis { font-size: .85rem; padding: 3px 0; border-top: 1px solid var(--linie); }
+.ereignis b.ein { color: var(--ok); } .ereignis b.aus { color: var(--warn); }
+.balken { display: flex; align-items: flex-end; gap: 3px; height: 90px; margin: 8px 0 2px; }
+.balken div { flex: 1; background: var(--haus); border-radius: 3px 3px 0 0; min-height: 1px; position: relative; opacity: .85; }
+.balken div span { position: absolute; bottom: -16px; left: 0; right: 0; text-align: center; font-size: .62rem; color: var(--leise); }
+.menue { display: flex; gap: 6px; margin: -4px 0 16px; border-bottom: 1px solid var(--linie); flex-wrap: wrap; }
+.menue a { padding: 8px 14px; color: var(--leise); text-decoration: none; font-size: .95rem; border-bottom: 2px solid transparent; margin-bottom: -1px; }
+.menue a.aktiv { color: var(--text); border-bottom-color: var(--haus); font-weight: 600; }
+.menue a:hover { color: var(--text); }
+</style>
+<script>try{var t=localStorage.getItem("thema");if(t)document.documentElement.setAttribute("data-theme",t);}catch(e){}</script>
+</head>
+<body>
+<div class="seite">
+  <header>
+    <div class="kopfmarke"><a href="/" aria-label="EMM, zur Übersicht" title="EMM"><img src="/icon-192.png" width="44" height="44" alt="EMM"></a><h1>Informationen</h1></div>
+  </header>
+  <nav class="menue" aria-label="Menü"><a href="/">Übersicht</a><a href="/geraete">Geräte</a><a href="/netzbetreiber">Netzbetreiber</a><a href="/informationen" class="aktiv">Informationen</a><a href="/einstellungen">Einstellungen</a></nav>
+
+  <section class="karte" id="progkarte" aria-label="Prognose">
+    <h2>PV-Prognose <span class="marke">Wetter: Open-Meteo, je Eingang</span></h2>
+    <div id="progtext" class="leise">lädt ...</div>
+    <div id="progbalken" class="balken"></div>
+    <div id="progkorr"></div>
+    <div id="progabgleich" class="leise"></div>
+  </section>
+  <section class="karte" id="autokarte" aria-label="Lastautomatik">
+    <h2>Lastautomatik <span class="marke" id="automarke">…</span></h2>
+    <div id="autotext" class="leise">lädt ...</div>
+    <div id="autozahlen" class="leise"></div>
+    <div id="autoereignisse"></div>
+  </section>
+</div>
+
+<script>
+  function api(url) { return fetch(url, { cache: "no-store" }).then(function (r) { return r.json(); }); }
+  function el(tag, text, cls) { var e = document.createElement(tag); if (text !== undefined) e.textContent = text; if (cls) e.className = cls; return e; }
+  function kw(w) { return (w / 1000).toFixed(1).replace(".", ","); }
+
+  function zeigeAutomatik(a) {
+    var tx = document.getElementById("autotext"), zz = document.getElementById("autozahlen"), ee = document.getElementById("autoereignisse");
+    ee.textContent = "";
+    if (!a) { tx.textContent = "Die Lastautomatik läuft noch nicht. Sie startet von selbst, sobald eine Last eingerichtet ist (Einstellungen, Geräte) und die Automatik eingeschaltet ist (Einstellungen, Lasten)."; zz.textContent = ""; return; }
+    var e = a.entscheidung, uhr = new Date(a.stand * 1000).toLocaleTimeString("de-DE");
+    document.getElementById("automarke").textContent = a.aktiv ? "an, schaltet die freigegebenen Lasten" : "aus, schaltet nichts";
+    tx.textContent = (a.veraltet ? "Achtung, der letzte Stand ist veraltet (" + uhr + "). " : "") + e.erklaerung;
+    tx.className = a.veraltet ? "fehler-text" : "leise";
+    var teile = [];
+    if (e.soc !== undefined) teile.push("Akku " + Math.round(e.soc) + " %");
+    if (e.bedarf_w !== undefined) teile.push("Akku braucht " + e.bedarf_w + " W");
+    if (e.netz_w !== undefined) teile.push("Einspeisung " + e.netz_w + " W");
+    if (e.ueberschuss_w !== undefined) teile.push("Überschuss für Lasten " + Math.max(0, e.ueberschuss_w) + " W");
+    if (e.p_virt_w !== undefined) teile.push("virtuell an " + e.p_virt_w + " W");
+    if (e.p_fremd_w) teile.push("von außen eingeschaltet " + e.p_fremd_w + " W");
+    zz.textContent = "Stand " + uhr + " · " + teile.join(" · ");
+    (a.ereignisse || []).slice(-8).reverse().forEach(function (v) {
+      var z = el("div", undefined, "ereignis");
+      var b = el("b", v.art, v.art === "EIN" ? "ein" : "aus");
+      z.appendChild(document.createTextNode(new Date(v.t * 1000).toLocaleTimeString("de-DE") + " "));
+      z.appendChild(b);
+      z.appendChild(document.createTextNode(" " + v.last + " (" + Math.round(v.w) + " W): " + v.grund + (a.aktiv ? "" : " (Automatik aus: nur berechnet, nicht geschaltet)")));
+      ee.appendChild(z);
+    });
+  }
+  function zeigePrognose(r) {
+    var tx = document.getElementById("progtext"), bal = document.getElementById("progbalken"), ab = document.getElementById("progabgleich");
+    bal.textContent = ""; ab.textContent = "";
+    var p = r.aktuell;
+    if (!p) { tx.textContent = "Noch keine Prognose. Der Dienst holt sie alle 3 Stunden."; return; }
+    var jetzt = new Date(), heute = jetzt.getFullYear() + "-" + ("0" + (jetzt.getMonth() + 1)).slice(-2) + "-" + ("0" + jetzt.getDate()).slice(-2);
+    function tag(t) { var d = new Date((t - 1) * 1000); return d.getFullYear() + "-" + ("0" + (d.getMonth() + 1)).slice(-2) + "-" + ("0" + d.getDate()).slice(-2); }
+    var tage = {};
+    p.zeiten.forEach(function (t, i) { var k = tag(t); var tages = tage[k] = tage[k] || { kwh: 0, spitze: 0, zs: null }; tages.kwh += p.gesamt_w[i] / 1000; if (p.gesamt_w[i] > tages.spitze) { tages.spitze = p.gesamt_w[i]; tages.zs = t; } });
+    var keys = Object.keys(tage).sort(), teile = [];
+    keys.forEach(function (k) {
+      if (k < heute) return;
+      var tg = tage[k], z = tg.zs ? new Date(tg.zs * 1000).toLocaleTimeString("de-DE", { hour: "2-digit", minute: "2-digit" }) : "–";
+      var dd = new Date(k + "T12:00:00"), morgen = new Date(jetzt.getTime() + 86400000), mk = morgen.getFullYear() + "-" + ("0" + (morgen.getMonth() + 1)).slice(-2) + "-" + ("0" + morgen.getDate()).slice(-2);
+      var name = k === heute ? "Heute" : (k === mk ? "Morgen" : dd.toLocaleDateString("de-DE", { weekday: "short", day: "2-digit", month: "2-digit" }));
+      teile.push(name + " erwartet " + tg.kwh.toFixed(1).replace(".", ",") + " kWh, Spitze " + kw(tg.spitze) + " kW um " + z);
+    });
+    tx.textContent = teile.join(" · ") + ". Abruf vor " + Math.round(p.alter_s / 60) + " Minuten.";
+    var pk = document.getElementById("progkorr"), kt = [];
+    pk.textContent = "";
+    if (r.korrektur) {
+      Object.keys(r.korrektur).sort().forEach(function (k) {
+        var x = r.korrektur[k];
+        if (k < heute || x.kwh === null) return;
+        var dd = new Date(k + "T12:00:00"), morgen = new Date(jetzt.getTime() + 86400000), mk = morgen.getFullYear() + "-" + ("0" + (morgen.getMonth() + 1)).slice(-2) + "-" + ("0" + morgen.getDate()).slice(-2);
+        var name = k === heute ? "Heute" : (k === mk ? "Morgen" : dd.toLocaleDateString("de-DE", { weekday: "short", day: "2-digit", month: "2-digit" }));
+        kt.push(name + " etwa " + x.kwh.toFixed(1).replace(".", ",") + " kWh" + (x.klasse ? " (" + x.klasse + ", Faktor " + x.faktor.toFixed(2).replace(".", ",") + (x.tage_klasse ? " aus " + x.tage_klasse + (x.tage_klasse === 1 ? " Tag" : " Tagen") : ", noch ohne Tage dieser Klasse") + ")" : ""));
+      });
+      if (kt.length) { var b = document.createElement("b"); b.textContent = "Nach Erfahrung korrigiert: "; pk.appendChild(b); pk.appendChild(document.createTextNode(kt.join(" · ") + ". Die Rohprognose oben ist unverändert, die Korrektur lernt aus dem Abgleich je Wetterklasse.")); pk.style.margin = "6px 0"; }
+    }
+    var max = 1;
+    p.zeiten.forEach(function (t, i) { if (tag(t) === heute) max = Math.max(max, p.gesamt_w[i]); });
+    p.zeiten.forEach(function (t, i) {
+      if (tag(t) !== heute) return;
+      var h = new Date(t * 1000).getHours();
+      if (h < 6 || h > 18) return;
+      var b = document.createElement("div"); b.style.height = Math.max(1, Math.round(p.gesamt_w[i] / max * 80)) + "px"; b.title = h + " Uhr: " + kw(p.gesamt_w[i]) + " kW";
+      var s = document.createElement("span"); s.textContent = h; b.appendChild(s); bal.appendChild(b);
+    });
+    bal.style.marginBottom = "18px";
+    var a = r.abgleich || [];
+    if (a.length) {
+      ab.textContent = "Abgleich der letzten Tage (erwartet gegen gemessen): " + a.map(function (x) {
+        return x.tag.slice(5) + ": " + x.gesamt.erwartet_kwh.toFixed(1).replace(".", ",") + " gegen " + x.gesamt.gemessen_kwh.toFixed(1).replace(".", ",") + " kWh" + (x.gesamt.verhaeltnis !== null ? " (" + Math.round(x.gesamt.verhaeltnis * 100) + " %)" : "");
+      }).join("; ");
+    }
+  }
+  function laden() {
+    api("/api/lasten/automatik").then(zeigeAutomatik);
+    api("/api/prognose").then(zeigePrognose);
+  }
+  laden();
+  setInterval(laden, 5000);
+  api("/api/version").then(function (v) {
+    var z = document.getElementById("versionszeile");
+    if (z && v) z.textContent = "Version " + v.version + " (Kanal " + v.kanal + ")";
+  });
+</script>
+<p id="versionszeile" style="text-align:center;color:#888;font-size:12px;margin:18px 0"></p>
+<script src="/leiste.js"></script>
+</body>
+</html>

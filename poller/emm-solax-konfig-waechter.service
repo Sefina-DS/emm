@@ -1,0 +1,17 @@
+[Unit]
+Description=EMM Einstellungs-Wächter (SolaX): Einstellungsregister von Hybrid und PRO aus den RS485-Aufzeichnungen lesen, Änderungen protokollieren (nur lesend, kein Netzwerkzugriff)
+After=network-online.target local-fs.target
+Wants=network-online.target
+
+[Service]
+User=emm
+UMask=0002
+ExecStartPre=/bin/sh -c "for i in $(seq 1 60); do [ \"$(timedatectl show -p NTPSynchronized --value)\" = yes ] && exit 0; sleep 2; done; exit 0"
+ExecStart=/usr/bin/python3 /opt/emm-poller/konfig_waechter.py --daten /mnt/emmdata/data --geraete hybrid,pro
+Restart=always
+RestartSec=30
+Nice=10
+SyslogIdentifier=emm-solax-konfig-waechter
+
+[Install]
+WantedBy=multi-user.target
