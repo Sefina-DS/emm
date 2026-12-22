@@ -6,6 +6,7 @@ Oberfläche „Jetzt sichern“ gedrückt wurde. Konfiguration und Passwort werd
 (`/var/lib/emm-sicherung/zustand.json`) ist die Rückmeldung an Oberfläche, Tagesbericht und Watchdog.
 """
 import json
+import hashlib
 import os
 import sys
 import time
@@ -37,8 +38,15 @@ def zustand_schreiben(z):
 def einmal(z, jetzt=None):
     """Ein Durchlauf der Schleife. Gibt True zurück, wenn gesichert wurde."""
     jetzt = jetzt or time.time()
-    konfig = K.lade()
+    konfig = K.lade_wirksam()
+    verdeckt = K.code_daten() is not None
     flag = os.path.exists(K.JETZT)
+    if z.get("gesperrt") and K.geaendert_am() > z.get("gesperrt_seit", 0):
+        z.pop("gesperrt", None)
+        z.pop("gesperrt_seit", None)
+        z["fehlversuche"] = 0
+        z.pop("letzter_versuch", None)
+        log("Einstellungen neu gespeichert: Sicherung läuft wieder nach Zeitplan")
     grund = S.faellig(jetzt, konfig, z, flag)
     z["aktiv"] = konfig["allgemein"]["aktiv"]
     z["anlage"] = konfig["allgemein"]["anlage"]
@@ -58,22 +66,43 @@ def einmal(z, jetzt=None):
     zustand_schreiben(z)
     log("Sicherung startet (%s)" % grund)
     manifest_pfad = os.path.join(K.ZUSTANDSDIR, "manifest.json")
+    # Anderes Ziel heißt: dort liegt noch nichts. Gemerkt wird nur eine Prüfsumme, nicht der Link.
+    ziel = hashlib.sha256("|".join([konfig["nas"][f] for f in ("quickconnect_id", "adresse", "benutzer", "zielordner")]
+                                   + [konfig["allgemein"]["anlage"]]).encode("utf-8")).hexdigest()[:16]
+    if z.get("ziel") not in (None, ziel):
+        z.pop("basis", None)
+        try:
+            os.remove(manifest_pfad)
+        except OSError:
+            pass
+    z["ziel"] = ziel
     erg = None
     try:
         nas = S.sitzung(konfig, K.zugang_lesen(), bevorzugt=z.get("basis"))
         try:
-            z["basis"] = nas.basis
+            if not verdeckt:
+                z["basis"] = nas.basis
             erg = S.lauf(konfig, nas, S.manifest_lesen(manifest_pfad), manifest_pfad)
         finally:
             nas.schliessen()
+    except S.AnmeldeFehler as e:
+        # Nicht wiederholen: Das Konto ist falsch oder abgeschaltet, weitere Versuche führen nur zur Sperre durch die NAS.
+        z["gesperrt"], z["gesperrt_seit"] = str(e), time.time()
+        erg = {"start": jetzt, "ende": time.time(), "ok": False, "meldung": str(e), "hochgeladen": 0, "bytes": 0, "fehler_anzahl": 1, "fehler": [str(e)]}
     except S.NasFehler as e:
         erg = {"start": jetzt, "ende": time.time(), "ok": False, "meldung": str(e), "hochgeladen": 0, "bytes": 0, "fehler_anzahl": 1, "fehler": [str(e)]}
+    if verdeckt:
+        z.pop("basis", None)
+        erg["meldung"] = K.verbergen(erg["meldung"])
+        erg["fehler"] = [K.verbergen(f) for f in erg.get("fehler", [])]
     z["laeuft"] = False
     z["letzter"] = erg
     if erg["ok"]:
         z["letzter_erfolg"] = erg["ende"]
         z["letzter_erfolg_tag"] = time.strftime("%Y-%m-%d", time.localtime(erg["ende"]))
         z["fehlversuche"] = 0
+        z.pop("gesperrt", None)
+        z.pop("gesperrt_seit", None)
     else:
         z["fehlversuche"] = z.get("fehlversuche", 0) + 1
     log("Sicherung %s: %s" % ("fertig" if erg["ok"] else "FEHLER", erg["meldung"]))
@@ -89,7 +118,7 @@ def main():
         try:
             einmal(z)
         except Exception as e:                       # der Dienst darf nie an einem Fehler enden
-            log("Unerwarteter Fehler: %r" % (e,))
+            log("Unerwarteter Fehler: %s" % K.verbergen(repr(e)))
         time.sleep(TAKT_S)
 
 

@@ -2,17 +2,23 @@
 
 Die Sicherung schiebt die Daten einer Anlage nachts auf eine Synology-NAS (File Station über QuickConnect oder eigene Adresse). Der Dienst
 (`werkzeuge/sicherung/emm_sicherung.py`) und die Oberfläche (Einstellungen -> Sicherung) teilen sich diese Datei. Das Passwort steht NICHT in der
-Konfiguration, sondern allein in `ZUGANG` (Rechte 600): Es wird nie angezeigt, nie protokolliert und nie mitgesichert (die Datei liegt außerhalb
-des Datenordners). Konfiguration, Zugang und Zustand liegen auf der SD-Karte, nicht auf dem Datenstick.
+Konfiguration, sondern allein in `ZUGANG` (Rechte 600): Es wird nie angezeigt, nie protokolliert und nie mitgesichert (der Ordner `zugaenge`
+gehört in keine Sicherung). Beides liegt im Datenordner, weil die Oberfläche (Benutzer `emm`) nach `/etc/emm` nicht schreiben darf. Dateien früherer
+Stände unter `/etc/emm` werden gelesen, solange es im Datenordner noch keine gibt. Der Zustand liegt unter `ZUSTANDSDIR`.
 """
+import base64
 import copy
 import ipaddress
 import json
 import os
 import re
+import zlib
 
-PFAD = "/etc/emm/sicherung.json"
-ZUGANG = "/etc/emm/zugang.json"
+DATEN = "/mnt/emmdata/data"
+PFAD = DATEN + "/konfig/sicherung.json"
+ZUGANG = DATEN + "/zugaenge/nas.json"
+ALT_PFAD = "/etc/emm/sicherung.json"
+ALT_ZUGANG = "/etc/emm/zugang.json"
 ZUSTANDSDIR = "/var/lib/emm-sicherung"
 ZUSTAND = ZUSTANDSDIR + "/zustand.json"
 JETZT = ZUSTANDSDIR + "/jetzt"
@@ -26,7 +32,7 @@ SCHEMA = [
     {"id": "allgemein", "titel": "Allgemein", "felder": [
         ("aktiv", _f("bool", False, "Sicherung aktiv", "Aus: Es wird nichts übertragen. „Jetzt sichern“ geht trotzdem, sobald die NAS-Angaben stimmen.")),
         ("anlage", _f("name", "anlage", "Anlagen-ID", "Name des Unterordners auf der NAS, z. B. anlage1. Jede Installation braucht eine eigene ID.")),
-        ("uhrzeit", _f("zeit", "04:00", "Uhrzeit", "Täglich ab dieser Uhrzeit (HH:MM). Schlägt der Versuch fehl, wird er alle 30 Minuten wiederholt.")),
+        ("uhrzeit", _f("zeit", "04:00", "Uhrzeit", "Täglich ab dieser Uhrzeit (HH:MM). Ist die NAS nicht erreichbar, wird in wachsenden Abständen wiederholt. Lehnt sie die Anmeldung ab, pausiert die Sicherung.")),
         ("ordner", _f("liste", "poll,bericht,konfig", "Ordner", "Unterordner des Datenordners, durch Komma getrennt.")),
         ("datenpfad", _f("pfad", "/mnt/emmdata/data", "Datenordner", "Ordner auf dem Pi, der die oben genannten Unterordner enthält.")),
     ]},
@@ -78,6 +84,8 @@ def _wert(f, v):
         teile = [x.strip() for x in s.split(",") if x.strip()]
         if not teile or len(teile) > 20 or not all(_NAME.match(x) for x in teile):
             raise ValueError("Ordnernamen durch Komma getrennt (nur Buchstaben, Ziffern, _ . -)")
+        if any(x.lower() in ("zugaenge", ".", "..") for x in teile):
+            raise ValueError("der Ordner zugaenge (Passwörter) und . oder .. werden nicht übertragen")
         return ",".join(teile)
     elif t == "adresse":
         if s:
@@ -112,11 +120,26 @@ def zusammenfuehren(basis, neu):
     return k, fehler
 
 
+def _lesepfad(neu, alt):
+    return alt if not os.path.exists(neu) and os.path.exists(alt) else neu
+
+
+def geaendert_am():
+    """Zeitpunkt, zu dem Einstellungen oder Passwort zuletzt gespeichert wurden (0, wenn es keine Datei gibt)."""
+    zeiten = [0.0]
+    for p in (_lesepfad(PFAD, ALT_PFAD), _lesepfad(ZUGANG, ALT_ZUGANG)):
+        try:
+            zeiten.append(os.path.getmtime(p))
+        except OSError:
+            pass
+    return max(zeiten)
+
+
 def lade(pfad=None):
     """Vollständige, gültige Konfiguration: fehlende oder ungültige Werte der Datei werden durch die Vorgabe ersetzt."""
     k = vorgaben()
     try:
-        with open(pfad or PFAD, "r", encoding="utf-8") as fh:
+        with open(pfad or _lesepfad(PFAD, ALT_PFAD), "r", encoding="utf-8") as fh:
             roh = json.load(fh)
     except (OSError, ValueError):
         return k
@@ -136,7 +159,9 @@ def lade(pfad=None):
 
 
 def _schreiben(pfad, inhalt, modus=0o644):
-    os.makedirs(os.path.dirname(pfad), exist_ok=True)
+    ordner = os.path.dirname(pfad)
+    if not os.path.isdir(ordner):
+        os.makedirs(ordner, mode=0o700 if modus == 0o600 else 0o775, exist_ok=True)
     tmp = pfad + ".tmp"
     fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, modus)
     with os.fdopen(fd, "w", encoding="utf-8") as fh:
@@ -146,8 +171,8 @@ def _schreiben(pfad, inhalt, modus=0o644):
 
 def speichern(neu, pfad=None):
     """Prüft und speichert. Rückgabe: (Konfiguration, [Fehler]); bei Fehlern wird nichts geschrieben."""
-    pfad = pfad or PFAD
     k, fehler = zusammenfuehren(lade(pfad), neu)
+    pfad = pfad or PFAD
     if fehler:
         return k, fehler
     _schreiben(pfad, k)
@@ -167,18 +192,128 @@ def zugang_setzen(passwort, pfad=None):
     _schreiben(pfad or ZUGANG, {"passwort": passwort}, 0o600)
 
 
+def _zugang_datei(pfad=None):
+    try:
+        with open(pfad or _lesepfad(ZUGANG, ALT_ZUGANG), "r", encoding="utf-8") as fh:
+            d = json.load(fh)
+    except (OSError, ValueError):
+        return {}
+    return d if isinstance(d, dict) else {}
+
+
 def zugang_lesen(pfad=None):
     """Das Passwort oder None. Nur für den Dienst; die Oberfläche gibt es nie weiter."""
-    try:
-        with open(pfad or ZUGANG, "r", encoding="utf-8") as fh:
-            p = json.load(fh).get("passwort")
-    except (OSError, ValueError, AttributeError):
-        return None
+    d = _zugang_datei(pfad)
+    if "code" in d:
+        c = code_daten(pfad)
+        return c[1] if c else None
+    p = d.get("passwort")
     return p if isinstance(p, str) and p else None
 
 
 def zugang_gesetzt(pfad=None):
     return zugang_lesen(pfad) is not None
+
+
+# ---- Zugangscode ----
+# Eine Zeichenfolge mit allen Angaben zur NAS samt Passwort, zum Weitergeben an eine andere Anlage. Sie ist nur verpackt, NICHT
+# verschlüsselt: Das Verfahren steht im öffentlichen Code. Der Code ist deshalb so vertraulich zu behandeln wie das Passwort.
+
+CODE_KENNUNG = "EMM1:"
+_CODE_FELDER = ("quickconnect_id", "adresse", "benutzer", "zielordner", "zertifikat_pruefen")
+
+
+def code_erstellen(werte, passwort, anlage=""):
+    """Zugangscode aus den NAS-Angaben (fehlende Felder: gespeicherte Werte) und dem Passwort. Wirft ValueError."""
+    k, fehler = zusammenfuehren(lade(), {"nas": dict((werte or {}).get("nas") or {})})
+    if fehler:
+        raise ValueError("; ".join(fehler))
+    if not (k["nas"]["quickconnect_id"] or k["nas"]["adresse"]):
+        raise ValueError("Es fehlt die QuickConnect-ID oder eine eigene Adresse")
+    if not isinstance(passwort, str) or not 1 <= len(passwort) <= 200 or any(ord(c) < 32 for c in passwort):
+        raise ValueError("Zum Erstellen das Passwort des NAS-Benutzers eingeben")
+    inhalt = {f: k["nas"][f] for f in _CODE_FELDER}
+    inhalt["passwort"] = passwort
+    if str(anlage or "").strip():
+        inhalt["anlage"] = _wert(_feld("allgemein", "anlage"), anlage)
+    roh = zlib.compress(json.dumps(inhalt, separators=(",", ":")).encode("utf-8"), 9)
+    return CODE_KENNUNG + base64.urlsafe_b64encode(roh).decode("ascii").rstrip("=")
+
+
+def _auspacken(code):
+    """(bereinigter Code, NAS-Angaben, Anlagen-ID oder "", Passwort). Wirft ValueError."""
+    ungueltig = ValueError("Der Zugangscode ist ungültig oder unvollständig. Bitte die ganze Zeile ab „%s“ einfügen." % CODE_KENNUNG)
+    text = "".join(str(code or "").split())                                   # Zeilenumbrüche aus Nachrichten schaden nicht
+    if not text.startswith(CODE_KENNUNG) or len(text) > 4000:
+        raise ungueltig
+    teil = text[len(CODE_KENNUNG):]
+    try:
+        d = zlib.decompressobj()
+        roh = d.decompress(base64.urlsafe_b64decode(teil + "=" * (-len(teil) % 4)), 8192)
+        inhalt = json.loads(roh.decode("utf-8")) if d.eof else None
+        passwort = inhalt["passwort"]
+        nas = {f: inhalt[f] for f in _CODE_FELDER}
+    except (ValueError, KeyError, TypeError, zlib.error):
+        raise ungueltig
+    if not isinstance(passwort, str) or not 1 <= len(passwort) <= 200 or any(ord(c) < 32 for c in passwort):
+        raise ungueltig
+    k, fehler = zusammenfuehren(vorgaben(), {"nas": nas})
+    if fehler:
+        raise ValueError("; ".join(fehler))
+    anlage = inhalt.get("anlage") or ""
+    if anlage:
+        anlage = _wert(_feld("allgemein", "anlage"), anlage)
+    return text, k["nas"], anlage, passwort
+
+
+def code_uebernehmen(code, pfad=None, zugang=None):
+    """Speichert NUR die verpackte Zeile. Link, Benutzer und Passwort stehen in keiner Datei offen und werden erst zur Übertragung
+    ausgepackt. „Sicherung aktiv“ bleibt, wie es ist. Wirft ValueError; dann ist nichts gespeichert."""
+    text, _, anlage, _ = _auspacken(code)
+    neu = {"nas": vorgaben()["nas"]}                                          # keine offenen Reste eines früheren Ziels
+    if anlage:
+        neu["allgemein"] = {"anlage": anlage}
+    _, fehler = speichern(neu, pfad)
+    if fehler:
+        raise ValueError("; ".join(fehler))
+    _schreiben(zugang or ZUGANG, {"code": text}, 0o600)
+
+
+def code_daten(zugang=None):
+    """(NAS-Angaben, Passwort) aus dem gespeicherten Zugangscode, nur im Speicher; None ohne Code."""
+    try:
+        _, nas, _, passwort = _auspacken(_zugang_datei(zugang).get("code"))
+    except ValueError:
+        return None
+    return nas, passwort
+
+
+def code_entfernen(zugang=None):
+    _schreiben(zugang or ZUGANG, {}, 0o600)                                   # leer statt löschen: sonst gälte wieder eine alte Datei
+
+
+def lade_wirksam(pfad=None, zugang=None):
+    """Die Einstellungen, mit denen übertragen wird: Ein Zugangscode geht den NAS-Feldern vor. Nie anzeigen oder speichern."""
+    k = lade(pfad)
+    d = code_daten(zugang)
+    if d:
+        k["nas"] = dict(d[0])
+    return k
+
+
+def verbergen(text, zugang=None):
+    """Nimmt bei aktivem Zugangscode Link, Benutzer und Zielordner aus einer Meldung."""
+    d = code_daten(zugang)
+    if not d or not isinstance(text, str):
+        return text
+    nas = d[0]
+    text = re.sub(r"NAS nicht erreichbar \(.*\)", "NAS nicht erreichbar", text)
+    text = re.sub(r"https?://[^\s;,)]+", "…", text)
+    host = nas["adresse"].split("://")[-1].split(":")[0]
+    for wort in (nas["zielordner"], nas["quickconnect_id"], host, nas["benutzer"]):
+        if len(wort) > 2:
+            text = text.replace(wort, "…")
+    return text
 
 
 # ---- Zustand und Auslöser ----

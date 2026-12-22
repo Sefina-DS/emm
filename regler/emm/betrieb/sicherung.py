@@ -17,7 +17,8 @@ import urllib.parse
 import urllib.request
 import uuid
 
-RETRY_S = 1800              # nach einem Fehlversuch frühestens nach so langer Zeit wieder
+RETRY_S = 1800              # nach einem Fehlversuch frühestens nach so langer Zeit wieder; verdoppelt sich mit jedem weiteren
+RETRY_MAX_S = 6 * 3600
 CHUNK = 256 * 1024
 AUS_FEHLER_STOPP = 3        # so viele Übertragungsfehler hintereinander (Netz weg): Lauf abbrechen
 AUSGESCHLOSSEN = (".tmp", ".lock", ".swp")
@@ -322,13 +323,14 @@ def faellig(jetzt, konfig, zustand, jetzt_angefordert):
     """'manuell', 'zeitplan' oder None. `jetzt`: Epochensekunden (Ortszeit des Pi)."""
     if jetzt_angefordert:
         return "manuell"
-    if not konfig["allgemein"]["aktiv"]:
+    if not konfig["allgemein"]["aktiv"] or zustand.get("gesperrt"):            # gesperrt: Anmeldung abgelehnt, erst nach neuem Speichern wieder
         return None
     dt = datetime.datetime.fromtimestamp(jetzt)
     if dt.strftime("%Y-%m-%d") == zustand.get("letzter_erfolg_tag"):
         return None
     if dt.strftime("%H:%M") < konfig["allgemein"]["uhrzeit"]:
         return None
-    if jetzt - (zustand.get("letzter_versuch") or 0) < RETRY_S:
+    pause = min(RETRY_S * 2 ** max(0, min(zustand.get("fehlversuche") or 0, 10) - 1), RETRY_MAX_S)
+    if jetzt - (zustand.get("letzter_versuch") or 0) < pause:
         return None
     return "zeitplan"

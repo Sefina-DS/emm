@@ -8,7 +8,9 @@ import os
 import tempfile
 import threading
 import time
+import sys
 import unittest
+from unittest import mock
 import urllib.parse
 
 from emm.betrieb import sicherung as S
@@ -250,6 +252,97 @@ class Konfiguration(unittest.TestCase):
             with self.assertRaises(ValueError):
                 K.zugang_setzen(schlecht, self.z)
         self.assertFalse(K.zugang_gesetzt(os.path.join(os.path.dirname(self.z), "nix.json")))
+
+
+class Pause(unittest.TestCase):
+    def setUp(self):
+        import shutil, tempfile
+        self.d = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.d, True)
+        self.alt = os.path.join(self.d, "alt")
+        os.makedirs(self.alt)
+        werte = dict(DATEN=self.d, PFAD=os.path.join(self.d, "konfig", "sicherung.json"), ZUGANG=os.path.join(self.d, "zugaenge", "nas.json"),
+                     ALT_PFAD=os.path.join(self.alt, "sicherung.json"), ALT_ZUGANG=os.path.join(self.alt, "zugang.json"))
+        p = mock.patch.multiple(K, **werte)
+        p.start()
+        self.addCleanup(p.stop)
+
+    def test_alte_dateien_werden_gelesen_neue_im_datenordner_geschrieben(self):
+        K.zugang_setzen("frueher", K.ALT_ZUGANG)
+        K.speichern({"allgemein": {"anlage": "altanlage"}}, K.ALT_PFAD)
+        self.assertEqual((K.zugang_lesen(), K.lade()["allgemein"]["anlage"]), ("frueher", "altanlage"))
+        K.speichern({"allgemein": {"aktiv": True}})
+        K.zugang_setzen("neu")
+        self.assertTrue(os.path.exists(K.PFAD) and os.path.exists(K.ZUGANG))
+        self.assertEqual((K.zugang_lesen(), K.lade()["allgemein"]["anlage"]), ("neu", "altanlage"))
+
+    def test_zugangscode_hin_und_zurueck(self):
+        code = K.code_erstellen({"nas": {"quickconnect_id": "beispiel-id", "benutzer": "gast"}}, "Geh€im 1", "nachbar")
+        self.assertTrue(code.startswith("EMM1:"))
+        self.assertNotIn("gast", code)
+        K.code_uebernehmen(" " + code[:20] + "\n" + code[20:] + " ")            # umgebrochen eingefügt
+        k = K.lade_wirksam()
+        self.assertEqual((k["nas"]["quickconnect_id"], k["nas"]["benutzer"], k["allgemein"]["anlage"], k["allgemein"]["aktiv"]),
+                         ("beispiel-id", "gast", "nachbar", False))
+        self.assertEqual(K.zugang_lesen(), "Geh€im 1")
+        for datei in (K.PFAD, K.ZUGANG):                                          # nichts davon steht offen auf der Karte
+            with open(datei, encoding="utf-8") as fh:
+                inhalt = fh.read()
+            for geheim in ("beispiel-id", "gast", "Geh"):
+                self.assertNotIn(geheim, inhalt)
+        meldung = "NAS nicht erreichbar (beispiel-id: aus) https://x.quickconnect.to/a Benutzer gast"
+        self.assertEqual(K.verbergen(meldung), "NAS nicht erreichbar … Benutzer …")
+        K.code_entfernen()
+        self.assertEqual((K.zugang_lesen(), K.code_daten()), (None, None))
+
+    def test_zugangscode_fehler_speichert_nichts(self):
+        gut = K.code_erstellen({"nas": {"quickconnect_id": "beispiel-id"}}, "geheim")
+        for schlecht in ("", "abc", "EMM1:", "EMM1:!!!!", gut[:-6], None):
+            self.assertRaises(ValueError, K.code_uebernehmen, schlecht)
+        self.assertRaises(ValueError, K.code_erstellen, {"nas": {"quickconnect_id": "beispiel-id"}}, "")
+        self.assertRaises(ValueError, K.code_erstellen, {}, "geheim")
+        self.assertFalse(os.path.exists(K.PFAD) or os.path.exists(K.ZUGANG))
+
+    def test_passwortordner_wird_nicht_gesichert(self):
+        for schlecht in ("poll,zugaenge", "Zugaenge", ".", "poll,.."):
+            self.assertTrue(K.speichern({"allgemein": {"ordner": schlecht}})[1], schlecht)
+
+    def test_gesperrt_kein_zeitplan_aber_von_hand(self):
+        k = K.vorgaben()
+        k["allgemein"]["aktiv"] = True
+        z = {"gesperrt": "Das Konto ist deaktiviert"}
+        jetzt = time.mktime((2026, 12, 12, 12, 0, 0, 0, 0, -1))
+        self.assertIsNone(S.faellig(jetzt, k, z, False))
+        self.assertEqual(S.faellig(jetzt, k, z, True), "manuell")
+
+    def test_abstand_waechst_bis_zur_grenze(self):
+        k = K.vorgaben()
+        k["allgemein"]["aktiv"] = True
+        jetzt = time.mktime((2026, 12, 12, 23, 0, 0, 0, 0, -1))
+        for fehl, pause in ((1, 1800), (2, 3600), (3, 7200), (10, 21600), (500, 21600)):
+            z = {"fehlversuche": fehl, "letzter_versuch": jetzt - pause + 1}
+            self.assertIsNone(S.faellig(jetzt, k, z, False), fehl)
+            z["letzter_versuch"] = jetzt - pause
+            self.assertEqual(S.faellig(jetzt, k, z, False), "zeitplan", fehl)
+
+    def test_abgelehnte_anmeldung_pausiert_bis_neu_gespeichert_wird(self):
+        sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "sicherung"))
+        import emm_sicherung as dienst
+        K.speichern({"allgemein": {"aktiv": True, "uhrzeit": "00:00"}})
+        K.zugang_setzen("falsch")
+        z, versuche = {}, []
+
+        def sitzung(*a, **kw):
+            versuche.append(1)
+            raise S.AnmeldeFehler("Das Konto ist deaktiviert")
+        jetzt = time.time()
+        with mock.patch.object(S, "sitzung", sitzung), mock.patch.object(dienst, "zustand_schreiben", lambda z: None), mock.patch.object(dienst, "log", lambda t: None),                 mock.patch.object(K, "JETZT", os.path.join(self.d, "jetzt")):
+            for i in range(5):
+                dienst.einmal(z, jetzt + i * 86400)
+            self.assertEqual((len(versuche), z["gesperrt"]), (1, "Das Konto ist deaktiviert"))
+            os.utime(K.ZUGANG, (z["gesperrt_seit"] + 5,) * 2)                      # neu gespeichert
+            dienst.einmal(z, jetzt + 6 * 86400)
+            self.assertEqual(len(versuche), 2)
 
 
 if __name__ == "__main__":

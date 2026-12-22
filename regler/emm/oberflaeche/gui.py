@@ -1177,6 +1177,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
             elif pfad == "/api/sicherung":
                 self._senden(200, "application/json", json.dumps({"schema": sicherung_konfig.schema_json(), "werte": sicherung_konfig.lade(),
                                                                    "passwort_gesetzt": sicherung_konfig.zugang_gesetzt(),
+                                                                   "code_aktiv": sicherung_konfig.code_daten() is not None,
                                                                    "zustand": sicherung_konfig.zustand_lesen(), "jetzt": time.time()}))
             elif pfad == "/api/geraete":
                 self._senden(200, "application/json", json.dumps(_geraete_antwort(self.daten)))
@@ -1299,8 +1300,24 @@ class Handler(http.server.BaseHTTPRequestHandler):
                     except ValueError as e:
                         raise anlage.AnlageFehler(str(e))
                 self._senden(200, "application/json", json.dumps({"ok": True, "passwort_gesetzt": sicherung_konfig.zugang_gesetzt()}))
+            elif pfad in ("/api/sicherung/code_erstellen", "/api/sicherung/code_uebernehmen"):
+                try:
+                    if pfad.endswith("erstellen"):
+                        erg = {"ok": True, "code": sicherung_konfig.code_erstellen(d.get("werte"), d.get("passwort"), d.get("anlage"))}
+                    else:
+                        sicherung_konfig.code_uebernehmen(d.get("code"))
+                        erg = {"ok": True}
+                except ValueError as e:
+                    raise anlage.AnlageFehler(str(e))
+                self._senden(200, "application/json", json.dumps(erg))
+            elif pfad == "/api/sicherung/code_entfernen":
+                sicherung_konfig.code_entfernen()
+                self._senden(200, "application/json", json.dumps({"ok": True}))
             elif pfad == "/api/sicherung/testen":
-                self._senden(200, "application/json", json.dumps(sicherung.verbindung_testen(sicherung_konfig.lade(), sicherung_konfig.zugang_lesen())))
+                erg = sicherung.verbindung_testen(sicherung_konfig.lade_wirksam(), sicherung_konfig.zugang_lesen())
+                if sicherung_konfig.code_daten() is not None:
+                    erg = {"ok": erg["ok"], "meldung": sicherung_konfig.verbergen(erg["meldung"]), "basis": None}
+                self._senden(200, "application/json", json.dumps(erg))
             elif pfad == "/api/regler/schalten":
                 an = d.get("an")
                 if an is True and d.get("bestaetigt") is not True:
