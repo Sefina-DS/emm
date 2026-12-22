@@ -35,13 +35,16 @@ def zustand_schreiben(z):
     os.replace(tmp, K.ZUSTAND)
 
 
-def einmal(z, jetzt=None):
-    """Ein Durchlauf der Schleife. Gibt True zurück, wenn gesichert wurde."""
-    jetzt = jetzt or time.time()
-    konfig = K.lade_wirksam()
-    verdeckt = K.code_daten() is not None
-    flag = os.path.exists(K.JETZT)
-    if z.get("gesperrt") and K.geaendert_am() > z.get("gesperrt_seit", 0):
+def _ziel(z, konfig):
+    """Anderes Ziel heißt: dort liegt noch nichts. Gemerkt wird nur eine Prüfsumme, nicht der Link."""
+    return hashlib.sha256("|".join([konfig["nas"][f] for f in ("quickconnect_id", "adresse", "benutzer", "zielordner")]
+                                   + [konfig["allgemein"]["anlage"]]).encode("utf-8")).hexdigest()[:16]
+
+
+def _durchlauf(alles, z, jetzt, konfig, passwort, flagdatei, geaendert, manifest_name, verdeckt):
+    """Ein Ziel. `z` ist sein Teil des Zustands `alles`. Gibt True zurück, wenn übertragen wurde."""
+    flag = os.path.exists(flagdatei)
+    if z.get("gesperrt") and geaendert > z.get("gesperrt_seit", 0):
         z.pop("gesperrt", None)
         z.pop("gesperrt_seit", None)
         z["fehlversuche"] = 0
@@ -53,22 +56,20 @@ def einmal(z, jetzt=None):
     z["uhrzeit"] = konfig["allgemein"]["uhrzeit"]
     z["laeuft"] = False
     if not grund:
-        zustand_schreiben(z)
+        zustand_schreiben(alles)
         return False
     if flag:
         try:
-            os.remove(K.JETZT)
+            os.remove(flagdatei)
         except OSError:
             pass
     z["laeuft"] = True
     z["grund"] = grund
     z["letzter_versuch"] = jetzt
-    zustand_schreiben(z)
-    log("Sicherung startet (%s)" % grund)
-    manifest_pfad = os.path.join(K.ZUSTANDSDIR, "manifest.json")
-    # Anderes Ziel heißt: dort liegt noch nichts. Gemerkt wird nur eine Prüfsumme, nicht der Link.
-    ziel = hashlib.sha256("|".join([konfig["nas"][f] for f in ("quickconnect_id", "adresse", "benutzer", "zielordner")]
-                                   + [konfig["allgemein"]["anlage"]]).encode("utf-8")).hexdigest()[:16]
+    zustand_schreiben(alles)
+    log("Sicherung %sstartet (%s)" % ("an den Entwickler " if verdeckt else "", grund))
+    manifest_pfad = os.path.join(K.ZUSTANDSDIR, manifest_name)
+    ziel = _ziel(z, konfig)
     if z.get("ziel") not in (None, ziel):
         z.pop("basis", None)
         try:
@@ -78,7 +79,7 @@ def einmal(z, jetzt=None):
     z["ziel"] = ziel
     erg = None
     try:
-        nas = S.sitzung(konfig, K.zugang_lesen(), bevorzugt=z.get("basis"))
+        nas = S.sitzung(konfig, passwort, bevorzugt=z.get("basis"))
         try:
             if not verdeckt:
                 z["basis"] = nas.basis
@@ -92,7 +93,6 @@ def einmal(z, jetzt=None):
     except S.NasFehler as e:
         erg = {"start": jetzt, "ende": time.time(), "ok": False, "meldung": str(e), "hochgeladen": 0, "bytes": 0, "fehler_anzahl": 1, "fehler": [str(e)]}
     if verdeckt:
-        z.pop("basis", None)
         erg["meldung"] = K.verbergen(erg["meldung"])
         erg["fehler"] = [K.verbergen(f) for f in erg.get("fehler", [])]
     z["laeuft"] = False
@@ -106,8 +106,23 @@ def einmal(z, jetzt=None):
     else:
         z["fehlversuche"] = z.get("fehlversuche", 0) + 1
     log("Sicherung %s: %s" % ("fertig" if erg["ok"] else "FEHLER", erg["meldung"]))
-    zustand_schreiben(z)
+    zustand_schreiben(alles)
     return True
+
+
+def einmal(z, jetzt=None):
+    """Ein Durchlauf der Schleife über beide Ziele. Gibt True zurück, wenn gesichert wurde.
+
+    Die private Sicherung steht oben im Zustand, die an den Entwickler unter `z["entwickler"]`."""
+    jetzt = jetzt or time.time()
+    gesichert = _durchlauf(z, z, jetzt, K.lade(), K.zugang_lesen(), K.JETZT, K.geaendert_am(), "manifest.json", False)
+    e = K.entwickler_konfig()
+    if e:
+        gesichert = _durchlauf(z, z.setdefault("entwickler", {}), jetzt, e[0], e[1], K.jetzt_entwickler(), K.entwickler_geaendert_am(),
+                               "manifest_entwickler.json", True) or gesichert
+    elif z.pop("entwickler", None) is not None:
+        zustand_schreiben(z)
+    return gesichert
 
 
 def main():

@@ -189,6 +189,8 @@ def zugang_setzen(passwort, pfad=None):
     """Speichert das Passwort in einer Datei mit Rechten 600. Wirft ValueError bei ungültigem Passwort."""
     if not isinstance(passwort, str) or not 1 <= len(passwort) <= 200 or any(ord(c) < 32 for c in passwort):
         raise ValueError("Passwort: 1 bis 200 Zeichen, keine Steuerzeichen")
+    if pfad is None and _zugang_datei().get("code") and not os.path.exists(_entwickler_pfad()):
+        _entwickler_schreiben(entwickler_lesen())                             # alten Code retten, bevor die Datei überschrieben wird
     _schreiben(pfad or ZUGANG, {"passwort": passwort}, 0o600)
 
 
@@ -203,11 +205,7 @@ def _zugang_datei(pfad=None):
 
 def zugang_lesen(pfad=None):
     """Das Passwort oder None. Nur für den Dienst; die Oberfläche gibt es nie weiter."""
-    d = _zugang_datei(pfad)
-    if "code" in d:
-        c = code_daten(pfad)
-        return c[1] if c else None
-    p = d.get("passwort")
+    p = _zugang_datei(pfad).get("passwort")
     return p if isinstance(p, str) and p else None
 
 
@@ -266,44 +264,84 @@ def _auspacken(code):
     return text, k["nas"], anlage, passwort
 
 
-def code_uebernehmen(code, pfad=None, zugang=None):
-    """Speichert NUR die verpackte Zeile. Link, Benutzer und Passwort stehen in keiner Datei offen und werden erst zur Übertragung
-    ausgepackt. „Sicherung aktiv“ bleibt, wie es ist. Wirft ValueError; dann ist nichts gespeichert."""
-    text, _, anlage, _ = _auspacken(code)
-    neu = {"nas": vorgaben()["nas"]}                                          # keine offenen Reste eines früheren Ziels
-    if anlage:
-        neu["allgemein"] = {"anlage": anlage}
-    _, fehler = speichern(neu, pfad)
-    if fehler:
-        raise ValueError("; ".join(fehler))
-    _schreiben(zugang or ZUGANG, {"code": text}, 0o600)
+# ---- Sicherung an den Entwickler ----
+# Ein eigenes Ziel neben der privaten Sicherung: nur Zugangscode und Name der Anlage, immer um ENTWICKLER_UHRZEIT.
+# Alles steht in einer Datei im geschützten Ordner; Link, Benutzer und Passwort nur verpackt.
+
+ENTWICKLER_UHRZEIT = "04:00"
 
 
-def code_daten(zugang=None):
+def _entwickler_pfad():
+    return os.path.join(os.path.dirname(ZUGANG), "entwickler.json")
+
+
+def entwickler_lesen():
+    """{"code", "anlage", "aktiv"} oder {}. Ein früher im privaten Zugang gespeicherter Code (bis beta.40) gilt als dieser."""
+    d = _zugang_datei(_entwickler_pfad())
+    if os.path.exists(_entwickler_pfad()):
+        return d if d.get("code") else {}
+    code = _zugang_datei().get("code")
+    if not code:
+        return {}
+    anlage = lade()["allgemein"]["anlage"]
+    return {"code": code, "anlage": anlage, "aktiv": anlage != _feld("allgemein", "anlage")["std"]}   # ohne eigenen Namen nicht von selbst
+
+
+def _entwickler_schreiben(d):
+    _schreiben(_entwickler_pfad(), d, 0o600)
+
+
+def code_uebernehmen(code, anlage=""):
+    """Richtet die Sicherung an den Entwickler ein und schaltet sie ein. Gespeichert wird nur die verpackte Zeile. Wirft ValueError."""
+    text, _, aus_code, _ = _auspacken(code)
+    name = str(anlage or "").strip() or aus_code
+    if not name:
+        raise ValueError("Bitte einen Namen für die Anlage eintragen")
+    _entwickler_schreiben({"code": text, "anlage": _wert(_feld("allgemein", "anlage"), name), "aktiv": True})
+
+
+def code_entfernen():
+    _entwickler_schreiben({})                                                 # leer statt löschen: sonst gälte wieder ein alter Code
+
+
+def entwickler_schalten(an):
+    d = entwickler_lesen()
+    if not d:
+        raise ValueError("Zuerst den Zugangscode eintragen")
+    _entwickler_schreiben(dict(d, aktiv=bool(an)))
+
+
+def code_daten():
     """(NAS-Angaben, Passwort) aus dem gespeicherten Zugangscode, nur im Speicher; None ohne Code."""
     try:
-        _, nas, _, passwort = _auspacken(_zugang_datei(zugang).get("code"))
+        _, nas, _, passwort = _auspacken(entwickler_lesen().get("code"))
     except ValueError:
         return None
     return nas, passwort
 
 
-def code_entfernen(zugang=None):
-    _schreiben(zugang or ZUGANG, {}, 0o600)                                   # leer statt löschen: sonst gälte wieder eine alte Datei
+def entwickler_konfig():
+    """(Einstellungen für die Übertragung, Passwort) oder None. Nie anzeigen oder speichern."""
+    d, c = entwickler_lesen(), code_daten()
+    if not c:
+        return None
+    k = vorgaben()
+    k["allgemein"].update(aktiv=bool(d.get("aktiv")), anlage=d.get("anlage") or k["allgemein"]["anlage"],
+                          uhrzeit=ENTWICKLER_UHRZEIT, datenpfad=lade()["allgemein"]["datenpfad"])
+    k["nas"] = dict(c[0])
+    return k, c[1]
 
 
-def lade_wirksam(pfad=None, zugang=None):
-    """Die Einstellungen, mit denen übertragen wird: Ein Zugangscode geht den NAS-Feldern vor. Nie anzeigen oder speichern."""
-    k = lade(pfad)
-    d = code_daten(zugang)
-    if d:
-        k["nas"] = dict(d[0])
-    return k
+def entwickler_geaendert_am():
+    try:
+        return os.path.getmtime(_entwickler_pfad())
+    except OSError:
+        return 0.0
 
 
-def verbergen(text, zugang=None):
-    """Nimmt bei aktivem Zugangscode Link, Benutzer und Zielordner aus einer Meldung."""
-    d = code_daten(zugang)
+def verbergen(text):
+    """Nimmt Link, Benutzer und Zielordner des Entwickler-Ziels aus einer Meldung."""
+    d = code_daten()
     if not d or not isinstance(text, str):
         return text
     nas = d[0]
@@ -324,6 +362,10 @@ def zustand_lesen(pfad=None):
             return json.load(fh)
     except (OSError, ValueError):
         return None
+
+
+def jetzt_entwickler():
+    return JETZT + "_entwickler"
 
 
 def jetzt_anfordern(pfad=None):

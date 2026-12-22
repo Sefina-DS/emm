@@ -21,3 +21,5 @@ Auf der NAS: `<Zielordner>/<Anlagen-ID>/{poll,bericht,konfig}/…`; unverändert
 `regler/tests/test_sicherung.py` läuft gegen eine Attrappe der File Station; es gibt keinen Netzzugriff in den Tests.
 
 **Zugangscode:** `python zugangscode.py` (oder Oberfläche) erzeugt eine Zeile `EMM1:…` mit allen Angaben. Wird sie eingefügt, speichert der Pi nur diese Zeile und packt sie erst zur Übertragung aus. Das ist eine Verpackung, keine sichere Verschlüsselung; der NAS-Benutzer darin soll deshalb nur schreiben dürfen.
+
+**Zwei Ziele:** „An den Entwickler senden“ (Zugangscode und Anlagenname, täglich 4:00, `zugaenge/entwickler.json`) und die private Sicherung laufen unabhängig voneinander, mit eigenem Manifest und eigenem Zustand.

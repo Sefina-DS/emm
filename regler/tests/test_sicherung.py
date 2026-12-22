@@ -277,31 +277,61 @@ class Pause(unittest.TestCase):
         self.assertEqual((K.zugang_lesen(), K.lade()["allgemein"]["anlage"]), ("neu", "altanlage"))
 
     def test_zugangscode_hin_und_zurueck(self):
-        code = K.code_erstellen({"nas": {"quickconnect_id": "beispiel-id", "benutzer": "gast"}}, "Geh€im 1", "nachbar")
+        code = K.code_erstellen({"nas": {"quickconnect_id": "beispiel-id", "benutzer": "gast"}}, "Geh€im 1")
         self.assertTrue(code.startswith("EMM1:"))
         self.assertNotIn("gast", code)
-        K.code_uebernehmen(" " + code[:20] + "\n" + code[20:] + " ")            # umgebrochen eingefügt
-        k = K.lade_wirksam()
-        self.assertEqual((k["nas"]["quickconnect_id"], k["nas"]["benutzer"], k["allgemein"]["anlage"], k["allgemein"]["aktiv"]),
-                         ("beispiel-id", "gast", "nachbar", False))
-        self.assertEqual(K.zugang_lesen(), "Geh€im 1")
-        for datei in (K.PFAD, K.ZUGANG):                                          # nichts davon steht offen auf der Karte
-            with open(datei, encoding="utf-8") as fh:
-                inhalt = fh.read()
-            for geheim in ("beispiel-id", "gast", "Geh"):
-                self.assertNotIn(geheim, inhalt)
+        self.assertRaises(ValueError, K.code_uebernehmen, code)                   # ohne Namen nicht
+        K.code_uebernehmen(" " + code[:20] + "\n" + code[20:] + " ", "nachbar")   # umgebrochen eingefügt
+        k, pw = K.entwickler_konfig()
+        self.assertEqual((k["nas"]["quickconnect_id"], k["nas"]["benutzer"], k["allgemein"]["anlage"], k["allgemein"]["aktiv"],
+                          k["allgemein"]["uhrzeit"], pw), ("beispiel-id", "gast", "nachbar", True, "04:00", "Geh€im 1"))
+        with open(K._entwickler_pfad(), encoding="utf-8") as fh:                  # nichts davon steht offen auf der Karte
+            inhalt = fh.read()
+        for geheim in ("beispiel-id", "gast", "Geh"):
+            self.assertNotIn(geheim, inhalt)
+        self.assertEqual(K.zugang_lesen(), None)                                  # die private Sicherung bleibt unberührt
         meldung = "NAS nicht erreichbar (beispiel-id: aus) https://x.quickconnect.to/a Benutzer gast"
         self.assertEqual(K.verbergen(meldung), "NAS nicht erreichbar … Benutzer …")
+        K.entwickler_schalten(False)
+        self.assertFalse(K.entwickler_konfig()[0]["allgemein"]["aktiv"])
         K.code_entfernen()
-        self.assertEqual((K.zugang_lesen(), K.code_daten()), (None, None))
+        self.assertEqual((K.entwickler_konfig(), K.code_daten()), (None, None))
+
+    def test_alter_code_im_privaten_zugang_bleibt_erhalten(self):
+        code = K.code_erstellen({"nas": {"quickconnect_id": "beispiel-id"}}, "geheim")
+        K._schreiben(K.ZUGANG, {"code": code}, 0o600)                             # so bis beta.40
+        self.assertEqual((K.entwickler_lesen()["aktiv"], K.zugang_lesen()), (False, None))
+        K.speichern({"allgemein": {"anlage": "haus-mueller"}})
+        self.assertTrue(K.entwickler_lesen()["aktiv"])
+        K.zugang_setzen("privat")
+        self.assertEqual((K.entwickler_konfig()[1], K.zugang_lesen()), ("geheim", "privat"))
+
+    def test_beide_ziele_laufen_getrennt(self):
+        sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "sicherung"))
+        import emm_sicherung as dienst
+        K.speichern({"allgemein": {"aktiv": True, "uhrzeit": "00:00"}})
+        K.zugang_setzen("privat")
+        K.code_uebernehmen(K.code_erstellen({"nas": {"quickconnect_id": "beispiel-id"}}, "entwickler"), "nachbar")
+        z, gesehen = {}, []
+
+        def sitzung(konfig, passwort, **kw):
+            gesehen.append(passwort)
+            raise S.AnmeldeFehler("abgelehnt" if passwort == "privat" else "Konto aus")
+        jetzt = time.mktime((2026, 12, 12, 5, 0, 0, 0, 0, -1))
+        with mock.patch.object(S, "sitzung", sitzung), mock.patch.object(dienst, "zustand_schreiben", lambda z: None), \
+                mock.patch.object(dienst, "log", lambda t: None), mock.patch.object(K, "JETZT", os.path.join(self.d, "jetzt")):
+            dienst.einmal(z, jetzt)
+            dienst.einmal(z, jetzt + 86400)
+        self.assertEqual(gesehen, ["privat", "entwickler"])
+        self.assertEqual((z["gesperrt"], z["entwickler"]["gesperrt"]), ("abgelehnt", "Konto aus"))
 
     def test_zugangscode_fehler_speichert_nichts(self):
         gut = K.code_erstellen({"nas": {"quickconnect_id": "beispiel-id"}}, "geheim")
         for schlecht in ("", "abc", "EMM1:", "EMM1:!!!!", gut[:-6], None):
-            self.assertRaises(ValueError, K.code_uebernehmen, schlecht)
+            self.assertRaises(ValueError, K.code_uebernehmen, schlecht, "name")
         self.assertRaises(ValueError, K.code_erstellen, {"nas": {"quickconnect_id": "beispiel-id"}}, "")
         self.assertRaises(ValueError, K.code_erstellen, {}, "geheim")
-        self.assertFalse(os.path.exists(K.PFAD) or os.path.exists(K.ZUGANG))
+        self.assertFalse(os.path.exists(K.PFAD) or os.path.exists(K.ZUGANG) or os.path.exists(K._entwickler_pfad()))
 
     def test_passwortordner_wird_nicht_gesichert(self):
         for schlecht in ("poll,zugaenge", "Zugaenge", ".", "poll,.."):

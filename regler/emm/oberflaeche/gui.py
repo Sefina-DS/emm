@@ -1177,7 +1177,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
             elif pfad == "/api/sicherung":
                 self._senden(200, "application/json", json.dumps({"schema": sicherung_konfig.schema_json(), "werte": sicherung_konfig.lade(),
                                                                    "passwort_gesetzt": sicherung_konfig.zugang_gesetzt(),
-                                                                   "code_aktiv": sicherung_konfig.code_daten() is not None,
+                                                                   "entwickler": {k: v for k, v in sicherung_konfig.entwickler_lesen().items() if k != "code"}
+                                                                   if sicherung_konfig.code_daten() is not None else None,
                                                                    "zustand": sicherung_konfig.zustand_lesen(), "jetzt": time.time()}))
             elif pfad == "/api/geraete":
                 self._senden(200, "application/json", json.dumps(_geraete_antwort(self.daten)))
@@ -1300,23 +1301,30 @@ class Handler(http.server.BaseHTTPRequestHandler):
                     except ValueError as e:
                         raise anlage.AnlageFehler(str(e))
                 self._senden(200, "application/json", json.dumps({"ok": True, "passwort_gesetzt": sicherung_konfig.zugang_gesetzt()}))
-            elif pfad in ("/api/sicherung/code_erstellen", "/api/sicherung/code_uebernehmen"):
+            elif pfad in ("/api/sicherung/code_erstellen", "/api/sicherung/code_uebernehmen", "/api/sicherung/code_entfernen",
+                          "/api/sicherung/entwickler_schalten"):
+                erg = {"ok": True}
                 try:
                     if pfad.endswith("erstellen"):
-                        erg = {"ok": True, "code": sicherung_konfig.code_erstellen(d.get("werte"), d.get("passwort"), d.get("anlage"))}
+                        erg["code"] = sicherung_konfig.code_erstellen(d.get("werte"), d.get("passwort"), d.get("anlage"))
+                    elif pfad.endswith("uebernehmen"):
+                        sicherung_konfig.code_uebernehmen(d.get("code"), d.get("anlage"))
+                    elif pfad.endswith("entfernen"):
+                        sicherung_konfig.code_entfernen()
                     else:
-                        sicherung_konfig.code_uebernehmen(d.get("code"))
-                        erg = {"ok": True}
+                        sicherung_konfig.entwickler_schalten(d.get("an") is True)
                 except ValueError as e:
                     raise anlage.AnlageFehler(str(e))
                 self._senden(200, "application/json", json.dumps(erg))
-            elif pfad == "/api/sicherung/code_entfernen":
-                sicherung_konfig.code_entfernen()
-                self._senden(200, "application/json", json.dumps({"ok": True}))
             elif pfad == "/api/sicherung/testen":
-                erg = sicherung.verbindung_testen(sicherung_konfig.lade_wirksam(), sicherung_konfig.zugang_lesen())
-                if sicherung_konfig.code_daten() is not None:
+                if d.get("ziel") == "entwickler":
+                    e = sicherung_konfig.entwickler_konfig()
+                    if not e:
+                        raise anlage.AnlageFehler("Zuerst den Zugangscode eintragen")
+                    erg = sicherung.verbindung_testen(*e)
                     erg = {"ok": erg["ok"], "meldung": sicherung_konfig.verbergen(erg["meldung"]), "basis": None}
+                else:
+                    erg = sicherung.verbindung_testen(sicherung_konfig.lade(), sicherung_konfig.zugang_lesen())
                 self._senden(200, "application/json", json.dumps(erg))
             elif pfad == "/api/regler/schalten":
                 an = d.get("an")
@@ -1350,7 +1358,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 aktualisierung.quittieren()
                 self._senden(200, "application/json", json.dumps({"ok": True}))
             elif pfad == "/api/sicherung/jetzt":
-                sicherung_konfig.jetzt_anfordern()
+                sicherung_konfig.jetzt_anfordern(sicherung_konfig.jetzt_entwickler() if d.get("ziel") == "entwickler" else None)
                 self._senden(200, "application/json", json.dumps({"ok": True}))
             elif pfad == "/api/einstellungen/erzeuger_begrenzen":
                 from emm.betrieb import begrenzen

@@ -105,7 +105,7 @@ def pruefe(daten, konfig_dir=KONFIG_DIR, laeuft_fn=systemd_laeuft, instanzen_fn=
         pass
     try:
         from emm.betrieb import sicherung_konfig
-        if sicherung_konfig.lade(sicherung_pfad)["allgemein"]["aktiv"] and laeuft_fn("emm-sicherung.service") is False:
+        if (sicherung_konfig.lade(sicherung_pfad)["allgemein"]["aktiv"] or (sicherung_pfad is None and sicherung_konfig.entwickler_lesen().get("aktiv"))) and laeuft_fn("emm-sicherung.service") is False:
             hinweise.append("Die Sicherung ist eingeschaltet, aber der Dienst emm-sicherung läuft nicht.")
     except Exception:
         pass

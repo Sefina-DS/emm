@@ -219,47 +219,59 @@ a.knopf { background: var(--karte); color: var(--haus); border: 1px solid var(--
 </div>
 <div id="panel-sicherung" style="display:none">
   <style>
-    #panel-sicherung .s-felder { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 14px; align-items: start; margin: 8px 0; }
+    #panel-sicherung .karte { max-width: 640px; }
+    #panel-sicherung .s-felder { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 12px; align-items: start; margin: 8px 0; }
     #panel-sicherung .s-felder input:not([type=checkbox]), #panel-sicherung textarea { width: 100%; box-sizing: border-box; }
-    #panel-sicherung details { margin-top: 10px; }
     #panel-sicherung summary { cursor: pointer; }
+    #panel-sicherung .karte > details > summary { display: flex; align-items: center; gap: 10px; list-style: none; }
+    #panel-sicherung .karte > details > summary::-webkit-details-marker { display: none; }
+    #panel-sicherung .karte > details > summary::after { content: "▸"; margin-left: auto; }
+    #panel-sicherung .karte > details[open] > summary::after { content: "▾"; }
+    #panel-sicherung .karte > details[open] > summary { margin-bottom: 10px; }
+    #panel-sicherung details details { margin-top: 10px; }
+    #panel-sicherung .ampel { width: 14px; height: 14px; border-radius: 50%; flex: none; background: #6b7280; }
+    #panel-sicherung .ampel.gruen { background: #22c55e; }
+    #panel-sicherung .ampel.gelb { background: #eab308; }
+    #panel-sicherung .ampel.rot { background: #ef4444; }
   </style>
-  <section class="karte" aria-label="Sicherung">
-    <h2>Sicherung auf NAS</h2>
-    <div class="leise">Schickt Messdaten, Berichte und Einstellungen einmal täglich auf eine Synology-NAS. Auf der NAS wird nichts gelöscht.</div>
-    <div id="s-kopf" class="leise" style="margin-top:.5em"></div>
+  <section class="karte" aria-label="An den Entwickler">
+    <details id="s-e"><summary><span class="ampel" id="s-e-ampel"></span><b>An den Entwickler senden</b><span class="leise" id="s-e-kurz"></span></summary>
+      <div class="leise">Messdaten, Berichte und Einstellungen dieser Anlage, täglich um 4:00 Uhr.</div>
+      <div id="s-e-neu">
+        <div class="s-felder">
+          <div class="feld"><label for="s-code">Zugangscode</label><input id="s-code" type="text" maxlength="4200" spellcheck="false" autocomplete="off" placeholder="EMM1:..."></div>
+          <div class="feld"><label for="s-code-name">Name deiner Anlage</label><input id="s-code-name" type="text" maxlength="40" placeholder="haus-mueller"></div>
+        </div>
+        <div class="aktionen"><button type="button" id="s-code-nehmen" class="haupt">Einschalten</button></div>
+      </div>
+      <div id="s-e-da" style="display:none">
+        <div id="s-e-stand" class="leise" style="margin:8px 0"></div>
+        <div class="aktionen"><button type="button" id="s-e-schalten"></button> <button type="button" id="s-e-testen">Verbindung testen</button> <button type="button" id="s-e-jetzt">Jetzt senden</button> <button type="button" id="s-code-weg">Zurücksetzen</button></div>
+      </div>
+      <div id="s-code-meldung" class="leise" style="margin-top:8px"></div>
+    </details>
   </section>
-  <section class="karte" aria-label="Ziel">
-    <h2>Ziel</h2>
-    <div id="s-mit-code" style="display:none">
-      <div class="aktionen"><span class="ok-text">Zugangscode gespeichert.</span> <button type="button" id="s-code-weg">Zurücksetzen</button></div>
-    </div>
-    <div id="s-ohne-code">
-      <label for="s-code" class="leise" style="display:block;margin-bottom:4px">Zugangscode einfügen</label>
-      <textarea id="s-code" rows="2" maxlength="4200" spellcheck="false" autocomplete="off" style="max-width:40em" placeholder="EMM1:..."></textarea>
-      <div class="aktionen"><button type="button" id="s-code-nehmen">Übernehmen</button></div>
-      <details id="s-eigene"><summary>Eigene NAS eintragen</summary>
-        <div id="s-nas" class="s-felder"></div>
-        <div class="feld" style="max-width:20em"><label for="s-passwort">Passwort des NAS-Benutzers</label><input id="s-passwort" type="password" autocomplete="new-password" maxlength="200"><div id="s-pw-status" class="leise"></div></div>
-        <details><summary>Zugang an eine andere Anlage weitergeben</summary>
-          <div class="leise">Erzeugt aus den Angaben oben einen Zugangscode. Er enthält das Passwort, nur verpackt: nur direkt an die Person geben.</div>
-          <div class="s-felder">
-            <div class="feld"><label for="s-code-pw">Passwort des NAS-Benutzers</label><input id="s-code-pw" type="password" autocomplete="new-password" maxlength="200"></div>
-            <div class="feld"><label for="s-code-anlage">Name der anderen Anlage</label><input id="s-code-anlage" type="text" maxlength="40"><div class="leise">Leer lassen, wenn der Code für mehrere ist.</div></div>
-          </div>
-          <div class="aktionen"><button type="button" id="s-code-machen">Code erstellen</button> <span id="s-code-fehler" class="fehler-text"></span></div>
-          <textarea id="s-code-neu" rows="3" readonly style="max-width:40em;display:none"></textarea>
-        </details>
+  <section class="karte" aria-label="Private Sicherung">
+    <details id="s-p"><summary><span class="ampel" id="s-p-ampel"></span><b>Private Sicherung</b><span class="leise" id="s-p-kurz"></span></summary>
+      <div class="leise">Zusätzlich auf eine eigene Synology-NAS. Auf der NAS wird nichts gelöscht.</div>
+      <div id="s-kopf" class="leise" style="margin:8px 0"></div>
+      <div id="s-nas" class="s-felder"></div>
+      <div class="feld" style="max-width:20em"><label for="s-passwort">Passwort des NAS-Benutzers</label><input id="s-passwort" type="password" autocomplete="new-password" maxlength="200"><div id="s-pw-status" class="leise"></div></div>
+      <div id="s-plan" class="s-felder"></div>
+      <div class="aktionen"><button type="button" id="s-speichern" class="haupt">Speichern</button> <button type="button" id="s-testen">Verbindung testen</button> <button type="button" id="s-jetzt">Jetzt sichern</button></div>
+      <div id="s-meldung" class="leise" style="margin-top:8px"></div>
+      <details><summary>Erweitert</summary><div id="s-erweitert" class="s-felder"></div></details>
+      <details><summary>Zugang an eine andere Anlage weitergeben</summary>
+        <div class="leise">Erzeugt aus den Angaben oben einen Zugangscode. Er enthält das Passwort, nur verpackt: nur direkt an die Person geben.</div>
+        <div class="s-felder">
+          <div class="feld"><label for="s-code-pw">Passwort des NAS-Benutzers</label><input id="s-code-pw" type="password" autocomplete="new-password" maxlength="200"></div>
+          <div class="feld"><label for="s-code-anlage">Name der anderen Anlage</label><input id="s-code-anlage" type="text" maxlength="40"><div class="leise">Leer lassen, wenn der Code für mehrere ist.</div></div>
+        </div>
+        <div class="aktionen"><button type="button" id="s-code-machen">Code erstellen</button> <span id="s-code-fehler" class="fehler-text"></span></div>
+        <textarea id="s-code-neu" rows="3" readonly style="display:none"></textarea>
       </details>
-    </div>
-    <div id="s-code-meldung" class="leise" style="margin-top:.5em"></div>
+    </details>
   </section>
-  <section class="karte" aria-label="Wann und wie">
-    <h2>Automatische Sicherung</h2>
-    <div id="s-plan" class="s-felder"></div>
-    <details><summary>Erweitert</summary><div id="s-erweitert" class="s-felder"></div></details>
-  </section>
-  <section class="karte"><div class="aktionen"><button type="button" id="s-speichern" class="haupt">Speichern</button> <button type="button" id="s-testen">Verbindung testen</button> <button type="button" id="s-jetzt">Jetzt sichern</button> <span id="s-meldung" class="leise"></span></div></section>
 </div>
 <div id="panel-regler" style="display:none">
   <section class="karte" aria-label="Regler">
@@ -1208,24 +1220,43 @@ a.knopf { background: var(--karte); color: var(--haus); border: 1px solid var(--
   // ---- Sicherung ----
   var sEingaben = {}, sBau = false;
   function sMeldung(text, klasse) { var m = document.getElementById("s-meldung"); m.className = klasse || "leise"; m.textContent = text; }
+  function sWann(s) { return new Date(s * 1000).toLocaleString(); }
+  function sLetzter(z) {
+    var l = z && z.letzter;
+    if (!l) return "Noch nichts übertragen.";
+    return "Letzte Übertragung " + sWann(l.ende) + (l.ok ? " in Ordnung: " : " fehlgeschlagen: ") + l.meldung +
+      (!l.ok && z.letzter_erfolg ? " Letzter Erfolg: " + sWann(z.letzter_erfolg) : "");
+  }
+  // Ampel: grau = aus, gelb = arbeitet, rot = Fehler, grün = eingeschaltet und in Ordnung.
+  function sAmpel(id, z, eingerichtet, an, dienst) {
+    var farbe = "", kurz = "aus";
+    if (!eingerichtet) kurz = "nicht eingerichtet";
+    else if (z && z.laeuft && dienst) { farbe = "gelb"; kurz = "überträgt gerade"; }
+    else if (z && z.gesperrt) { farbe = "rot"; kurz = "Zugang abgelehnt"; }
+    else if (an && !dienst) { farbe = "rot"; kurz = "Dienst läuft nicht"; }
+    else if (z && z.letzter && !z.letzter.ok) { farbe = "rot"; kurz = "letzte Übertragung fehlgeschlagen"; }
+    else if (an) { farbe = "gruen"; kurz = z && z.letzter_erfolg ? "zuletzt " + sWann(z.letzter_erfolg) : "eingeschaltet, erste Übertragung steht aus"; }
+    document.getElementById(id + "-ampel").className = "ampel " + farbe;
+    document.getElementById(id + "-kurz").textContent = kurz;
+  }
   function sAnzeigen(d) {
-    var z = d.zustand, kopf = document.getElementById("s-kopf"), wann = function (s) { return new Date(s * 1000).toLocaleString(); };
-    document.getElementById("s-mit-code").style.display = d.code_aktiv ? "" : "none";
-    document.getElementById("s-ohne-code").style.display = d.code_aktiv ? "none" : "";
+    var z = d.zustand, dienst = !!z && d.jetzt - z.stand <= 120 || !!(z && z.laeuft) || !!(z && z.entwickler && z.entwickler.laeuft);
+    var e = d.entwickler, ez = z && z.entwickler;
+    document.getElementById("s-e-neu").style.display = e ? "none" : "";
+    document.getElementById("s-e-da").style.display = e ? "" : "none";
+    sAmpel("s-e", ez, !!e, !!(e && e.aktiv), dienst);
+    if (e) {
+      var knopf = document.getElementById("s-e-schalten");
+      knopf.textContent = e.aktiv ? "Deaktivieren" : "Aktivieren"; knopf.dataset.an = e.aktiv ? "" : "1";
+      document.getElementById("s-e-stand").textContent = "Anlage „" + e.anlage + "“. " + (e.aktiv ? "" : "Ausgeschaltet. ") + sLetzter(ez);
+    }
+    var w = d.werte, eingerichtet = d.passwort_gesetzt && !!(w.nas.quickconnect_id || w.nas.adresse);
+    sAmpel("s-p", z, eingerichtet, w.allgemein.aktiv, dienst);
     document.getElementById("s-pw-status").textContent = d.passwort_gesetzt ? "Gespeichert. Leer lassen, um es zu behalten." : "Noch keines gespeichert.";
-    var l = z && z.letzter, texte = [];
-    if (!z || d.jetzt - z.stand > 120) texte.push("Der Sicherungsdienst läuft nicht, es wird nichts übertragen.");
-    else if (z.laeuft) texte.push("Überträgt gerade ...");
-    else if (z.gesperrt) texte.push("Pausiert: Die NAS lehnt den Zugang ab (" + z.gesperrt + "). Neu speichern oder „Jetzt sichern“.");
-    else if (!z.aktiv) texte.push("Die automatische Sicherung ist ausgeschaltet.");
-    if (l) texte.push((l.ok ? "Letzte Übertragung " + wann(l.ende) + " in Ordnung: " : "Letzte Übertragung " + wann(l.ende) + " fehlgeschlagen: ") + l.meldung);
-    else texte.push("Noch nichts übertragen.");
-    if (l && !l.ok && z.letzter_erfolg) texte.push("Letzter Erfolg: " + wann(z.letzter_erfolg));
-    kopf.className = (l && !l.ok) || (z && z.gesperrt) ? "fehler-text" : "leise";
-    kopf.textContent = texte.join(" ");
+    document.getElementById("s-kopf").textContent = eingerichtet ? sLetzter(z) : "";
   }
   function sBauen(d) {
-    var ziele = { "s-plan": ["allgemein.aktiv", "allgemein.anlage", "allgemein.uhrzeit"], "s-erweitert": ["allgemein.ordner", "allgemein.datenpfad"] };
+    var ziele = { "s-plan": ["allgemein.aktiv", "allgemein.anlage", "allgemein.uhrzeit"], "s-erweitert": ["allgemein.ordner", "allgemein.datenpfad", "nas.zertifikat_pruefen"] };
     sEingaben = {};
     ["s-nas", "s-plan", "s-erweitert"].forEach(function (id) { document.getElementById(id).textContent = ""; });
     d.schema.forEach(function (g) {
@@ -1264,12 +1295,29 @@ a.knopf { background: var(--karte); color: var(--haus); border: 1px solid var(--
     });
   };
   function sCodeMeldung(text, klasse) { var m = document.getElementById("s-code-meldung"); m.className = klasse || "leise"; m.textContent = text; }
+  function sEntwickler(url, daten, erfolg) {
+    api(url, daten).then(function (r) {
+      sCodeMeldung(r.fehler || erfolg || r.meldung, r.fehler || r.ok === false ? "fehler-text" : "ok-text");
+      if (!r.fehler) sLaden(false);
+    });
+  }
   document.getElementById("s-code-nehmen").onclick = function () {
     var feld = document.getElementById("s-code");
-    api("/api/sicherung/code_uebernehmen", { code: feld.value }).then(function (r) {
-      sCodeMeldung(r.fehler || "Übernommen. Jetzt unten den Namen der Anlage eintragen und speichern.", r.fehler ? "fehler-text" : "ok-text");
-      if (!r.fehler) { feld.value = ""; sLaden(true); }
+    api("/api/sicherung/code_uebernehmen", { code: feld.value, anlage: document.getElementById("s-code-name").value }).then(function (r) {
+      sCodeMeldung(r.fehler || "Eingeschaltet. Übertragen wird täglich um 4:00 Uhr.", r.fehler ? "fehler-text" : "ok-text");
+      if (!r.fehler) { feld.value = ""; sLaden(false); }
     });
+  };
+  document.getElementById("s-e-schalten").onclick = function () {
+    var an = !!this.dataset.an;
+    sEntwickler("/api/sicherung/entwickler_schalten", { an: an }, an ? "Aktiviert." : "Deaktiviert, es wird nichts mehr gesendet.");
+  };
+  document.getElementById("s-e-testen").onclick = function () {
+    sCodeMeldung("testet die Verbindung (bis zu 1 Minute) ...");
+    sEntwickler("/api/sicherung/testen", { ziel: "entwickler" });
+  };
+  document.getElementById("s-e-jetzt").onclick = function () {
+    sEntwickler("/api/sicherung/jetzt", { ziel: "entwickler" }, "Angefordert, startet innerhalb von 30 Sekunden.");
   };
   document.getElementById("s-code-weg").onclick = function () {
     var knopf = this;
@@ -1279,7 +1327,7 @@ a.knopf { background: var(--karte); color: var(--haus); border: 1px solid var(--
       return;
     }
     knopf.textContent = "Zurücksetzen";
-    api("/api/sicherung/code_entfernen", {}).then(function (r) { sCodeMeldung(r.fehler || "Zugang gelöscht.", r.fehler ? "fehler-text" : "leise"); sLaden(true); });
+    sEntwickler("/api/sicherung/code_entfernen", {}, "Zugang gelöscht.");
   };
   document.getElementById("s-code-machen").onclick = function () {
     var pw = document.getElementById("s-code-pw"), aus = document.getElementById("s-code-neu"), f = document.getElementById("s-code-fehler");
