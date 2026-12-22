@@ -310,7 +310,7 @@ def verbindung_testen(konfig, passwort, aufloesen=quickconnect_basen):
         inhalt = ("EMM-Verbindungstest %s\n" % datetime.datetime.now().isoformat(timespec="seconds")).encode()
         ordner, name = ziel(konfig, "_verbindungstest.txt")
         nas.hochladen(io.BytesIO(inhalt), len(inhalt), time.time(), ordner, name)
-        return {"ok": True, "meldung": "Anmeldung und Schreiben nach %s/%s gelingen" % (ordner, name), "basis": nas.basis}
+        return {"ok": True, "meldung": "Verbindung in Ordnung: Anmelden und Schreiben funktionieren.", "basis": nas.basis}
     except NasFehler as e:
         return {"ok": False, "meldung": str(e), "basis": nas.basis}
     finally:

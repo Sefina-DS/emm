@@ -29,19 +29,19 @@ def _f(typ, std, name, hilfe):
 
 
 SCHEMA = [
-    {"id": "allgemein", "titel": "Allgemein", "felder": [
-        ("aktiv", _f("bool", False, "Sicherung aktiv", "Aus: Es wird nichts übertragen. „Jetzt sichern“ geht trotzdem, sobald die NAS-Angaben stimmen.")),
-        ("anlage", _f("name", "anlage", "Anlagen-ID", "Name des Unterordners auf der NAS, z. B. anlage1. Jede Installation braucht eine eigene ID.")),
-        ("uhrzeit", _f("zeit", "04:00", "Uhrzeit", "Täglich ab dieser Uhrzeit (HH:MM). Ist die NAS nicht erreichbar, wird in wachsenden Abständen wiederholt. Lehnt sie die Anmeldung ab, pausiert die Sicherung.")),
-        ("ordner", _f("liste", "poll,bericht,konfig", "Ordner", "Unterordner des Datenordners, durch Komma getrennt.")),
-        ("datenpfad", _f("pfad", "/mnt/emmdata/data", "Datenordner", "Ordner auf dem Pi, der die oben genannten Unterordner enthält.")),
+    {"id": "allgemein", "titel": "Sicherung", "felder": [
+        ("aktiv", _f("bool", False, "Jeden Tag automatisch sichern", "")),
+        ("anlage", _f("name", "anlage", "Name dieser Anlage", "Unter diesem Namen liegen die Daten auf der NAS, zum Beispiel haus-mueller.")),
+        ("uhrzeit", _f("zeit", "04:00", "Uhrzeit der Sicherung", "")),
+        ("ordner", _f("liste", "poll,bericht,konfig", "Was gesichert wird", "poll = Messwerte, bericht = Protokolle, konfig = Einstellungen.")),
+        ("datenpfad", _f("pfad", "/mnt/emmdata/data", "Speicherort auf dem Pi", "Nur ändern, wenn die Daten woanders liegen.")),
     ]},
     {"id": "nas", "titel": "Synology-NAS", "felder": [
-        ("quickconnect_id", _f("qc", "", "QuickConnect-ID", "Die ID aus Systemsteuerung -> Externer Zugang -> QuickConnect.")),
-        ("adresse", _f("adresse", "", "Eigene Adresse (optional)", "Statt QuickConnect, z. B. https://name.synology.me:5001. Leer lassen für QuickConnect.")),
-        ("benutzer", _f("benutzer", "emm-standart", "Benutzer", "Standard: emm-standart. Für eine Anlage mit eigenem Zugang hier einen anderen Benutzer eintragen. Das Passwort steht unten.")),
-        ("zielordner", _f("pfad", "/EMM-Sicherung/EMM-Standart", "Zielordner", "Gemeinsamer Ordner und Unterordner auf der NAS. Darunter legt der Pi den Ordner der Anlagen-ID an.")),
-        ("zertifikat_pruefen", _f("bool", True, "Zertifikat prüfen", "Nur ausschalten, wenn die NAS ein selbst signiertes Zertifikat hat und die Verbindung sonst scheitert.")),
+        ("quickconnect_id", _f("qc", "", "QuickConnect-ID", "Aus der NAS: Externer Zugang, QuickConnect.")),
+        ("adresse", _f("adresse", "", "Eigene Adresse (optional)", "Nur statt QuickConnect, z. B. https://name.synology.me:5001.")),
+        ("benutzer", _f("benutzer", "emm-standart", "Benutzer", "Benutzer auf der NAS.")),
+        ("zielordner", _f("pfad", "/EMM-Sicherung/EMM-Standart", "Zielordner", "Darunter entsteht der Ordner der Anlage.")),
+        ("zertifikat_pruefen", _f("bool", True, "Zertifikat prüfen", "Nur bei eigenem Zertifikat ausschalten.")),
     ]},
 ]
 

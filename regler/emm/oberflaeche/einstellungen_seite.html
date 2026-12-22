@@ -218,33 +218,48 @@ a.knopf { background: var(--karte); color: var(--haus); border: 1px solid var(--
   </section>
 </div>
 <div id="panel-sicherung" style="display:none">
+  <style>
+    #panel-sicherung .s-felder { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 14px; align-items: start; margin: 8px 0; }
+    #panel-sicherung .s-felder input:not([type=checkbox]), #panel-sicherung textarea { width: 100%; box-sizing: border-box; }
+    #panel-sicherung details { margin-top: 10px; }
+    #panel-sicherung summary { cursor: pointer; }
+  </style>
   <section class="karte" aria-label="Sicherung">
-    <h2>Sicherung (EMM)</h2>
-    <div class="leise">Der Pi schiebt die Daten dieser Anlage täglich auf eine Synology-NAS (File Station über QuickConnect oder eigene Adresse). Es wird nur Neues oder Geändertes übertragen und nie etwas auf der NAS gelöscht; Versionen übernehmen die Snapshots der NAS. Das Passwort wird nur auf dem Pi in einer geschützten Datei gespeichert, nie angezeigt und nie mitgesichert.</div>
+    <h2>Sicherung auf NAS</h2>
+    <div class="leise">Schickt Messdaten, Berichte und Einstellungen einmal täglich auf eine Synology-NAS. Auf der NAS wird nichts gelöscht.</div>
     <div id="s-kopf" class="leise" style="margin-top:.5em"></div>
   </section>
-  <section class="karte" aria-label="Zugangscode">
-    <h2>Zugangscode</h2>
-    <div class="leise">Hast du einen Zugangscode bekommen, füge ihn hier ein. Er enthält die NAS-Angaben samt Passwort; sie werden nicht angezeigt. Übertragen werden danach die Ordner unten (Messdaten, Berichte, Einstellungen), aber erst, wenn du „Sicherung aktiv“ ankreuzt und speicherst.</div>
-    <div class="feld"><textarea id="s-code" rows="3" maxlength="4200" spellcheck="false" autocomplete="off" style="width:100%;max-width:40em" placeholder="EMM1:..."></textarea></div>
-    <div class="aktionen"><button type="button" id="s-code-nehmen">Übernehmen</button> <button type="button" id="s-code-weg" style="display:none">Zugangscode entfernen</button> <button type="button" id="s-code-testen">Verbindung testen</button> <span id="s-code-meldung" class="leise"></span></div>
-    <div id="s-code-stand" class="leise" style="margin-top:.5em"></div>
+  <section class="karte" aria-label="Ziel">
+    <h2>Ziel</h2>
+    <div id="s-mit-code" style="display:none">
+      <div class="aktionen"><span class="ok-text">Zugangscode gespeichert.</span> <button type="button" id="s-code-weg">Zurücksetzen</button></div>
+    </div>
+    <div id="s-ohne-code">
+      <label for="s-code" class="leise" style="display:block;margin-bottom:4px">Zugangscode einfügen</label>
+      <textarea id="s-code" rows="2" maxlength="4200" spellcheck="false" autocomplete="off" style="max-width:40em" placeholder="EMM1:..."></textarea>
+      <div class="aktionen"><button type="button" id="s-code-nehmen">Übernehmen</button></div>
+      <details id="s-eigene"><summary>Eigene NAS eintragen</summary>
+        <div id="s-nas" class="s-felder"></div>
+        <div class="feld" style="max-width:20em"><label for="s-passwort">Passwort des NAS-Benutzers</label><input id="s-passwort" type="password" autocomplete="new-password" maxlength="200"><div id="s-pw-status" class="leise"></div></div>
+        <details><summary>Zugang an eine andere Anlage weitergeben</summary>
+          <div class="leise">Erzeugt aus den Angaben oben einen Zugangscode. Er enthält das Passwort, nur verpackt: nur direkt an die Person geben.</div>
+          <div class="s-felder">
+            <div class="feld"><label for="s-code-pw">Passwort des NAS-Benutzers</label><input id="s-code-pw" type="password" autocomplete="new-password" maxlength="200"></div>
+            <div class="feld"><label for="s-code-anlage">Name der anderen Anlage</label><input id="s-code-anlage" type="text" maxlength="40"><div class="leise">Leer lassen, wenn der Code für mehrere ist.</div></div>
+          </div>
+          <div class="aktionen"><button type="button" id="s-code-machen">Code erstellen</button> <span id="s-code-fehler" class="fehler-text"></span></div>
+          <textarea id="s-code-neu" rows="3" readonly style="max-width:40em;display:none"></textarea>
+        </details>
+      </details>
+    </div>
+    <div id="s-code-meldung" class="leise" style="margin-top:.5em"></div>
   </section>
-  <div id="s-gruppen"></div>
-  <section class="karte" aria-label="Passwort">
-    <h2>Passwort</h2>
-    <div class="feld"><label for="s-passwort">Passwort des NAS-Benutzers</label><input id="s-passwort" type="password" autocomplete="new-password" maxlength="200" style="width:20em"><div id="s-pw-status" class="leise"></div><div class="leise">Nur über das Heimnetz oder den Tunnel eingeben (diese Seite ist nicht verschlüsselt). Leer lassen, um das gespeicherte Passwort zu behalten.</div></div>
+  <section class="karte" aria-label="Wann und wie">
+    <h2>Automatische Sicherung</h2>
+    <div id="s-plan" class="s-felder"></div>
+    <details><summary>Erweitert</summary><div id="s-erweitert" class="s-felder"></div></details>
   </section>
-  <section class="karte" aria-label="Zugang weitergeben">
-    <details><summary>Zugang an eine andere Anlage weitergeben</summary>
-      <div class="leise">Erzeugt aus den NAS-Angaben oben und dem Passwort einen Zugangscode. Der Code enthält das Passwort, nur unlesbar verpackt und nicht sicher verschlüsselt: nur direkt an die Person geben.</div>
-      <div class="feld"><label for="s-code-pw">Passwort des NAS-Benutzers</label><input id="s-code-pw" type="password" autocomplete="new-password" maxlength="200" style="width:20em"></div>
-      <div class="feld"><label for="s-code-anlage">Anlagen-ID der anderen Anlage (optional)</label><input id="s-code-anlage" type="text" maxlength="40" style="width:12em"><div class="leise">Leer lassen, wenn der Code für mehrere gedacht ist. Jede Anlage braucht eine eigene ID.</div></div>
-      <div class="aktionen"><button type="button" id="s-code-machen">Code erstellen</button> <span id="s-code-fehler" class="fehler-text"></span></div>
-      <div class="feld"><textarea id="s-code-neu" rows="3" readonly style="width:100%;max-width:40em;display:none"></textarea></div>
-    </details>
-  </section>
-  <section class="karte"><div class="aktionen"><button type="button" id="s-speichern" class="haupt">Speichern</button> <button type="button" id="s-testen">Verbindung testen</button> <button type="button" id="s-jetzt">Jetzt sichern</button> <span id="s-meldung" class="leise"></span></div><div class="leise" style="margin-top:.5em">„Verbindung testen“ und „Jetzt sichern“ verwenden die gespeicherten Werte: erst speichern.</div></section>
+  <section class="karte"><div class="aktionen"><button type="button" id="s-speichern" class="haupt">Speichern</button> <button type="button" id="s-testen">Verbindung testen</button> <button type="button" id="s-jetzt">Jetzt sichern</button> <span id="s-meldung" class="leise"></span></div></section>
 </div>
 <div id="panel-regler" style="display:none">
   <section class="karte" aria-label="Regler">
@@ -1194,50 +1209,41 @@ a.knopf { background: var(--karte); color: var(--haus); border: 1px solid var(--
   var sEingaben = {}, sBau = false;
   function sMeldung(text, klasse) { var m = document.getElementById("s-meldung"); m.className = klasse || "leise"; m.textContent = text; }
   function sAnzeigen(d) {
-    var z = d.zustand, kopf = document.getElementById("s-kopf");
-    var lz = z && z.letzter, stand = document.getElementById("s-code-stand");
-    stand.className = lz && !lz.ok ? "fehler-text" : "leise";
-    stand.textContent = lz ? "Letzte Übertragung " + new Date(lz.ende * 1000).toLocaleString() + ": " + (lz.ok ? "in Ordnung, " : "fehlgeschlagen, ") + lz.meldung : "Noch nichts übertragen.";
-    document.getElementById("s-code-weg").style.display = d.code_aktiv ? "" : "none";
-    ["Passwort", "Zugang weitergeben", "Synology-NAS"].forEach(function (n) {
-      var k = document.querySelector('#panel-sicherung section[aria-label="' + n + '"]');
-      if (k) k.style.display = d.code_aktiv ? "none" : "";
-    });
-    document.getElementById("s-pw-status").textContent = d.passwort_gesetzt ? "Ein Passwort ist gespeichert." : "Noch kein Passwort gespeichert.";
-    if (d.code_aktiv && !document.getElementById("s-code-meldung").textContent) document.getElementById("s-code-meldung").textContent = "Ein Zugangscode ist gespeichert, das Ziel kommt daraus.";
-    if (!z || d.jetzt - z.stand > 120) { kopf.className = "leise"; kopf.textContent = "Keine Rückmeldung vom Sicherungsdienst (emm-sicherung läuft nicht oder wurde noch nicht eingerichtet)."; return; }
-    var l = z.letzter, t = [];
-    if (z.laeuft) t.push("läuft gerade");
-    if (l) t.push((l.ok ? "Letzte Sicherung in Ordnung: " : "Letzte Sicherung FEHLGESCHLAGEN: ") + l.meldung + " (" + new Date(l.ende * 1000).toLocaleString() + ")");
-    else t.push("Noch keine Sicherung gelaufen");
-    if (z.letzter_erfolg && l && !l.ok) t.push("letzter Erfolg " + new Date(z.letzter_erfolg * 1000).toLocaleString());
-    if (z.gesperrt) t.push("Sicherung pausiert, Zugang abgelehnt. Angaben neu speichern oder „Jetzt sichern“ wählen");
-    else if (z.fehlversuche) t.push("Fehlversuche in Folge: " + z.fehlversuche);
-    if (!z.aktiv) t.push("Zeitplan ausgeschaltet");
-    kopf.className = l && !l.ok ? "fehler-text" : "leise";
-    kopf.textContent = t.join(" · ");
+    var z = d.zustand, kopf = document.getElementById("s-kopf"), wann = function (s) { return new Date(s * 1000).toLocaleString(); };
+    document.getElementById("s-mit-code").style.display = d.code_aktiv ? "" : "none";
+    document.getElementById("s-ohne-code").style.display = d.code_aktiv ? "none" : "";
+    document.getElementById("s-pw-status").textContent = d.passwort_gesetzt ? "Gespeichert. Leer lassen, um es zu behalten." : "Noch keines gespeichert.";
+    var l = z && z.letzter, texte = [];
+    if (!z || d.jetzt - z.stand > 120) texte.push("Der Sicherungsdienst läuft nicht, es wird nichts übertragen.");
+    else if (z.laeuft) texte.push("Überträgt gerade ...");
+    else if (z.gesperrt) texte.push("Pausiert: Die NAS lehnt den Zugang ab (" + z.gesperrt + "). Neu speichern oder „Jetzt sichern“.");
+    else if (!z.aktiv) texte.push("Die automatische Sicherung ist ausgeschaltet.");
+    if (l) texte.push((l.ok ? "Letzte Übertragung " + wann(l.ende) + " in Ordnung: " : "Letzte Übertragung " + wann(l.ende) + " fehlgeschlagen: ") + l.meldung);
+    else texte.push("Noch nichts übertragen.");
+    if (l && !l.ok && z.letzter_erfolg) texte.push("Letzter Erfolg: " + wann(z.letzter_erfolg));
+    kopf.className = (l && !l.ok) || (z && z.gesperrt) ? "fehler-text" : "leise";
+    kopf.textContent = texte.join(" ");
   }
   function sBauen(d) {
-    var box = document.getElementById("s-gruppen"); box.textContent = ""; sEingaben = {};
+    var ziele = { "s-plan": ["allgemein.aktiv", "allgemein.anlage", "allgemein.uhrzeit"], "s-erweitert": ["allgemein.ordner", "allgemein.datenpfad"] };
+    sEingaben = {};
+    ["s-nas", "s-plan", "s-erweitert"].forEach(function (id) { document.getElementById(id).textContent = ""; });
     d.schema.forEach(function (g) {
-      var k = el("section", undefined, "karte"); k.setAttribute("aria-label", g.titel);
-      k.appendChild(el("h2", g.titel));
-      var zeile = el("div", undefined, "zeile");
       g.felder.forEach(function (f) {
-        var fe = el("div", undefined, "feld"), inp;
+        var name = g.id + "." + f.key, fe = el("div", undefined, "feld"), inp;
         if (f.typ === "bool") {
           var l = el("label"); inp = el("input"); inp.type = "checkbox"; inp.checked = !!d.werte[g.id][f.key];
           l.appendChild(inp); l.appendChild(document.createTextNode(" " + f.name)); fe.appendChild(l);
         } else {
           fe.appendChild(el("label", f.name));
-          inp = el("input"); inp.value = d.werte[g.id][f.key]; inp.type = "text"; inp.maxLength = 160; inp.style.width = f.typ === "pfad" || f.typ === "liste" || f.typ === "adresse" ? "22em" : "12em";
+          inp = el("input"); inp.type = f.typ === "zeit" ? "time" : "text"; inp.value = d.werte[g.id][f.key]; inp.maxLength = 160;
           fe.appendChild(inp);
         }
         if (f.hilfe) fe.appendChild(el("div", f.hilfe, "leise"));
-        sEingaben[g.id + "." + f.key] = { el: inp, typ: f.typ, g: g.id, key: f.key };
-        zeile.appendChild(fe);
+        sEingaben[name] = { el: inp, typ: f.typ, g: g.id, key: f.key };
+        var ziel = Object.keys(ziele).filter(function (id) { return ziele[id].indexOf(name) >= 0; })[0] || "s-nas";
+        document.getElementById(ziel).appendChild(fe);
       });
-      k.appendChild(zeile); box.appendChild(k);
     });
     sBau = true;
   }
@@ -1257,22 +1263,23 @@ a.knopf { background: var(--karte); color: var(--haus); border: 1px solid var(--
       if (!r.fehler) { pw.value = ""; sLaden(true); }
     });
   };
+  function sCodeMeldung(text, klasse) { var m = document.getElementById("s-code-meldung"); m.className = klasse || "leise"; m.textContent = text; }
   document.getElementById("s-code-nehmen").onclick = function () {
-    var feld = document.getElementById("s-code"), m = document.getElementById("s-code-meldung");
+    var feld = document.getElementById("s-code");
     api("/api/sicherung/code_uebernehmen", { code: feld.value }).then(function (r) {
-      m.className = r.fehler ? "fehler-text" : "ok-text";
-      m.textContent = r.fehler || "Übernommen. Jetzt Anlagen-ID prüfen und „Verbindung testen“.";
+      sCodeMeldung(r.fehler || "Übernommen. Jetzt unten den Namen der Anlage eintragen und speichern.", r.fehler ? "fehler-text" : "ok-text");
       if (!r.fehler) { feld.value = ""; sLaden(true); }
     });
   };
-  document.getElementById("s-code-testen").onclick = function () {
-    var m = document.getElementById("s-code-meldung");
-    m.className = "leise"; m.textContent = "testet die gespeicherte Verbindung (bis zu 1 Minute) ...";
-    api("/api/sicherung/testen", {}).then(function (r) { m.className = r.fehler || !r.ok ? "fehler-text" : "ok-text"; m.textContent = r.fehler || r.meldung; });
-  };
   document.getElementById("s-code-weg").onclick = function () {
-    var m = document.getElementById("s-code-meldung");
-    api("/api/sicherung/code_entfernen", {}).then(function (r) { m.textContent = r.fehler || "Zugangscode entfernt."; sLaden(true); });
+    var knopf = this;
+    if (knopf.textContent === "Zurücksetzen") {                                  // erst der zweite Klick löscht
+      knopf.textContent = "Wirklich zurücksetzen?";
+      setTimeout(function () { knopf.textContent = "Zurücksetzen"; }, 5000);
+      return;
+    }
+    knopf.textContent = "Zurücksetzen";
+    api("/api/sicherung/code_entfernen", {}).then(function (r) { sCodeMeldung(r.fehler || "Zugang gelöscht.", r.fehler ? "fehler-text" : "leise"); sLaden(true); });
   };
   document.getElementById("s-code-machen").onclick = function () {
     var pw = document.getElementById("s-code-pw"), aus = document.getElementById("s-code-neu"), f = document.getElementById("s-code-fehler");
