@@ -1177,6 +1177,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
             elif pfad == "/api/sicherung":
                 self._senden(200, "application/json", json.dumps({"schema": sicherung_konfig.schema_json(), "werte": sicherung_konfig.lade(),
                                                                    "passwort_gesetzt": sicherung_konfig.zugang_gesetzt(),
+                                                                   "name_vorschlag": sicherung_konfig.name_vorschlag(),
                                                                    "entwickler": {k: v for k, v in sicherung_konfig.entwickler_lesen().items() if k != "code"}
                                                                    if sicherung_konfig.code_daten() is not None else None,
                                                                    "zustand": sicherung_konfig.zustand_lesen(), "jetzt": time.time()}))

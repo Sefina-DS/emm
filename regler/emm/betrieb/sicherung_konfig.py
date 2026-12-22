@@ -14,11 +14,14 @@ import os
 import re
 import zlib
 
+from emm.kern import fernzugang
+
 DATEN = "/mnt/emmdata/data"
 PFAD = DATEN + "/konfig/sicherung.json"
 ZUGANG = DATEN + "/zugaenge/nas.json"
 ALT_PFAD = "/etc/emm/sicherung.json"
 ALT_ZUGANG = "/etc/emm/zugang.json"
+BEITRITT = "/var/lib/emm-fernzugang/beitritt.json"          # nur Nichtgeheimes; enthält den Namen der Instanz
 ZUSTANDSDIR = "/var/lib/emm-sicherung"
 ZUSTAND = ZUSTANDSDIR + "/zustand.json"
 JETZT = ZUSTANDSDIR + "/jetzt"
@@ -275,16 +278,34 @@ def _entwickler_pfad():
     return os.path.join(os.path.dirname(ZUGANG), "entwickler.json")
 
 
+def name_vorschlag():
+    """Name der Anlage aus dem Fernzugang, als Ordnername auf der NAS brauchbar gemacht; "" ohne Fernzugang."""
+    try:
+        with open(BEITRITT, encoding="utf-8") as fh:
+            name = fernzugang.beitritt_lesen(json.load(fh)["text"])["name"]
+    except (OSError, ValueError, KeyError, TypeError, fernzugang.FernzugangFehler):
+        return ""
+    return re.sub(r"[^A-Za-z0-9_.-]+", "-", name)[:40].strip("-_.")
+
+
+def _eigener_name(name):
+    """Der Name, wenn jemand einen gewählt hat; die bloße Vorgabe zählt nicht."""
+    return "" if name == _feld("allgemein", "anlage")["std"] else str(name or "")
+
+
 def entwickler_lesen():
     """{"code", "anlage", "aktiv"} oder {}. Ein früher im privaten Zugang gespeicherter Code (bis beta.40) gilt als dieser."""
     d = _zugang_datei(_entwickler_pfad())
     if os.path.exists(_entwickler_pfad()):
-        return d if d.get("code") else {}
+        if not d.get("code"):
+            return {}
+        return dict(d, anlage=_eigener_name(d.get("anlage")) or name_vorschlag() or _feld("allgemein", "anlage")["std"])
     code = _zugang_datei().get("code")
     if not code:
         return {}
     anlage = lade()["allgemein"]["anlage"]
-    return {"code": code, "anlage": anlage, "aktiv": anlage != _feld("allgemein", "anlage")["std"]}   # ohne eigenen Namen nicht von selbst
+    aktiv = bool(_eigener_name(anlage))                                          # ohne eigenen Namen nicht von selbst
+    return {"code": code, "anlage": _eigener_name(anlage) or name_vorschlag() or anlage, "aktiv": aktiv}
 
 
 def _entwickler_schreiben(d):
@@ -294,7 +315,7 @@ def _entwickler_schreiben(d):
 def code_uebernehmen(code, anlage=""):
     """Richtet die Sicherung an den Entwickler ein und schaltet sie ein. Gespeichert wird nur die verpackte Zeile. Wirft ValueError."""
     text, _, aus_code, _ = _auspacken(code)
-    name = str(anlage or "").strip() or aus_code
+    name = str(anlage or "").strip() or _eigener_name(aus_code) or name_vorschlag()
     if not name:
         raise ValueError("Bitte einen Namen für die Anlage eintragen")
     _entwickler_schreiben({"code": text, "anlage": _wert(_feld("allgemein", "anlage"), name), "aktiv": True})

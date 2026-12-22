@@ -15,6 +15,7 @@ import urllib.parse
 
 from emm.betrieb import sicherung as S
 from emm.betrieb import sicherung_konfig as K
+from emm.kern import fernzugang as F
 
 
 class AttrappeNas(http.server.BaseHTTPRequestHandler):
@@ -296,6 +297,24 @@ class Pause(unittest.TestCase):
         self.assertFalse(K.entwickler_konfig()[0]["allgemein"]["aktiv"])
         K.code_entfernen()
         self.assertEqual((K.entwickler_konfig(), K.code_daten()), (None, None))
+
+    def test_name_kommt_aus_dem_fernzugang(self):
+        pfad = os.path.join(self.d, "beitritt.json")
+        code = K.code_erstellen({"nas": {"quickconnect_id": "beispiel-id"}}, "geheim")
+        with mock.patch.object(K, "BEITRITT", pfad):
+            self.assertEqual(K.name_vorschlag(), "")
+            self.assertRaises(ValueError, K.code_uebernehmen, code)
+            K.code_uebernehmen(code, "anlage")                                     # ohne Fernzugang bleibt, was da steht
+            self.assertEqual(K.entwickler_lesen()["anlage"], "anlage")
+            text = F.beitritt_text("01234567-89ab-cdef-0123-456789abcdef", "Haus Mueller", "A" * 43 + "=")
+            with open(pfad, "w", encoding="utf-8") as fh:
+                json.dump({"text": text}, fh)
+            self.assertEqual(K.name_vorschlag(), "Haus-Mueller")
+            self.assertEqual(K.entwickler_konfig()[0]["allgemein"]["anlage"], "Haus-Mueller")   # statt der bloßen Vorgabe
+            K.code_uebernehmen(code)
+            self.assertEqual(K.entwickler_lesen()["anlage"], "Haus-Mueller")
+            K.code_uebernehmen(code, "nachbar")                                    # eingetippt hat Vorrang
+            self.assertEqual(K.entwickler_lesen()["anlage"], "nachbar")
 
     def test_alter_code_im_privaten_zugang_bleibt_erhalten(self):
         code = K.code_erstellen({"nas": {"quickconnect_id": "beispiel-id"}}, "geheim")

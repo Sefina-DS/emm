@@ -1244,6 +1244,7 @@ a.knopf { background: var(--karte); color: var(--haus); border: 1px solid var(--
     var e = d.entwickler, ez = z && z.entwickler;
     document.getElementById("s-e-neu").style.display = e ? "none" : "";
     document.getElementById("s-e-da").style.display = e ? "" : "none";
+    document.getElementById("s-code-name").placeholder = d.name_vorschlag || "haus-mueller";
     sAmpel("s-e", ez, !!e, !!(e && e.aktiv), dienst);
     if (e) {
       var knopf = document.getElementById("s-e-schalten");
