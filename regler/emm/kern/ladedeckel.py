@@ -2,7 +2,7 @@
 des Hybrid (Register 0x0024) ihn verkleinern?
 
 Idee: Der Hybrid lädt den Akku morgens mit voller Leistung und ist oft voll, bevor die Anlage ihre Spitze erreicht. Was dann über Hauslast und
-Einspeisegrenze (20,25 kW) hinausgeht, kann niemand mehr aufnehmen, die Wechselrichter müssen drosseln (Ertragsverlust). Ein Deckel (oder Sperre)
+Einspeisegrenze (eingetragen unter „Netzbetreiber“) hinausgeht, kann niemand mehr aufnehmen, die Wechselrichter müssen drosseln (Ertragsverlust). Ein Deckel (oder Sperre)
 auf den Ladestrom VOR der Spitze hält Platz im Akku frei, den er in der Spitze mit voller Leistung füllt. Ein Deckel IN der Spitze wäre
 schädlich (er nähme dort weniger auf). Darum sucht die Rechnung das beste Fenster selbst: Beginn und Dauer, und gibt außerhalb des Fensters 30 A frei.
 
@@ -24,7 +24,7 @@ class Konfig:
     spannung_v: float = 480.0               # Batteriespannung zur Umrechnung (beobachtet 477 bis 495 V)
     max_lade_w: float = 8000.0              # größte Ladeleistung des Hybrid ohne Deckel (gemessen bis 8,05 kW)
     kapazitaet_kwh: float = 22.0
-    einspeise_grenze_w: float = 20250.0
+    einspeise_grenze_w: float = 1e9             # die Lastautomatik reicht die eingetragene Grenze durch
     beginn_von_h: float = 7.0               # frühester und spätester Beginn des Fensters (Ortszeit, volle Stunden)
     beginn_bis_h: float = 12.0
     dauer_h: tuple = (1, 2, 3, 4, 5, 6)

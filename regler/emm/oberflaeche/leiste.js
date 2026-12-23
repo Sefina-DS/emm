@@ -52,6 +52,23 @@
   function lastLaden() {
     fetch("/api/lasthinweis", { cache: "no-store" }).then(function (r) { return r.json(); }).then(function (d) { lastZeichne(d.hinweis); }).catch(function () { });
   }
+  // Dritter Hinweis: Netzbegrenzung (Störungen, Probe, abgeschaltete Geräte)
+  var NETZ = null;
+  function netzZeichne(liste) {
+    if (NETZ) { NETZ.remove(); NETZ = null; }
+    if (!liste || !liste.length) return;
+    NETZ = el("div"); NETZ.id = "emm-netzleiste"; NETZ.setAttribute("role", "status");
+    liste.forEach(function (m) {
+      var p = el("div", m.text);
+      p.style.cssText = "padding:8px 14px;font-size:.92rem;border-bottom:1px solid var(--linie,#e1e6ed);background:var(--karte,#fff);color:var(--text,#1b2430);border-left:6px solid " +
+        (m.stufe === "stoerung" ? "var(--warn,#dc2626)" : "#d97706");
+      NETZ.appendChild(p);
+    });
+    document.body.insertBefore(NETZ, document.body.firstChild);
+  }
+  function netzLaden() {
+    fetch("/api/stoerungen", { cache: "no-store" }).then(function (r) { return r.json(); }).then(function (d) { netzZeichne(d.meldungen); }).catch(function () { });
+  }
   function laden() {
     if (document.documentElement.classList.contains("emm-gast")) return;          // Aktualisierungen gehen nur Angemeldete etwas an
     fetch("/api/aktualisierung", { cache: "no-store" }).then(function (r) { return r.json(); }).then(function (d) { zeichne(d.hinweis, d.gesperrt); }).catch(function () { });
@@ -72,7 +89,9 @@
     }
   }
   fetch("/api/anmeldung", { cache: "no-store" }).then(function (r) { return r.json(); }).then(anmeldungZeigen).catch(function () { });
-  window.emmLeisteNeuLaden = laden;
+  window.emmLeisteNeuLaden = function () { laden(); netzLaden(); };
+  netzLaden();
+  setInterval(netzLaden, 15000);
   laden();
   lastLaden();
   setInterval(laden, 60000);

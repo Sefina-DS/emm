@@ -1,0 +1,18 @@
+[Unit]
+Description=EMM EEBUS (nimmt Vorgaben des Netzbetreibers an; ausgeliefert aus)
+After=local-fs.target network-online.target
+Wants=network-online.target
+
+[Service]
+User=emm
+UMask=0002
+WorkingDirectory=/opt/emm
+ExecStart=/usr/bin/python3 -m emm eebus --daten /mnt/emmdata/data
+# Nach dem Ausschalten beendet sich der Dienst und wartet nach dem Neustart.
+Restart=always
+RestartSec=5
+Nice=10
+SyslogIdentifier=emm-eebus
+
+[Install]
+WantedBy=multi-user.target

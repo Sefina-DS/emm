@@ -15,6 +15,7 @@ import glob
 import http.server
 import json
 import os
+import socket
 import threading
 import time
 
@@ -43,6 +44,12 @@ from emm.betrieb import regler_dienst
 from emm.betrieb import watchdog_konfig
 from emm.betrieb import sicherung
 from emm.betrieb import sicherung_konfig
+from emm.kern import nachweis_pdf
+from emm.kern import stammdaten
+from emm.kern import einspeisung
+from emm.kern import netzschalten
+from emm.kern import netzprobe
+from emm.kern import stoerungen
 from emm.kern import lasttreiber
 from emm.kern import lasten
 from emm.kern import modell
@@ -109,6 +116,15 @@ def _automatik_mit_betrieb(daten):
     return st
 
 
+def _anlagenname():
+    """Name aus der Sicherung, sonst aus dem Fernzugang, sonst der Rechnername."""
+    try:
+        name = sicherung_konfig.lade()["allgemein"]["anlage"]
+    except (OSError, ValueError, KeyError, TypeError):
+        name = ""
+    return name or sicherung_konfig.name_vorschlag() or socket.gethostname()
+
+
 def _netzbetreiber_antwort(daten):
     """Alles für den Reiter Netzbetreiber: nur lesen. `rechnung` stammt aus der laufenden Lastautomatik."""
     t = time.time()
@@ -127,9 +143,13 @@ def _netzbetreiber_antwort(daten):
     s = lies("bericht", netzgrenze.QUELLEN["eebus"])
     st = lastautomatik.status_lesen(daten)
     rechnung = None if st is None or st.get("veraltet") else (st.get("entscheidung") or {}).get("netzgrenze")
-    return {"jetzt": t, "grenze_w": grenze, "quellen": quellen, "geraete": geraete, "fehler": fehler, "rechnung": rechnung,
+    fest, fehlt = einspeisung.fest_grenze_w(daten)
+    lpp = lies("bericht", einspeisung.STATUS)
+    einsp = dict(einspeisung.lesen(daten), erzeuger=einspeisung.erzeuger(daten), grenze_w=fest, fehlt=fehlt, box_w=einspeisung.box_grenze_w(daten, t), zustand=(lpp or {}).get("zustand"))
+    return {"probe": netzprobe.stand(daten, t), "automatik_laeuft": st is not None and not st.get("veraltet"), "schalten": netzschalten.eingeschaltet(daten), "ausgeschaltet": [m.get("name") for m in netzschalten.gemerkt(daten).values()], "einspeisung": einsp, "jetzt": t, "mindest": netzgrenze.mindestleistung(geraete), "grenze_w": grenze, "quellen": quellen, "geraete": geraete, "fehler": fehler, "rechnung": rechnung,
             "eebus": {"eingerichtet": k is not None, "an": bool(k and k.get("an") is True), "failsafe_w": (s or k or {}).get("failsafe_w"),
-                      "ski_steuerbox": (k or {}).get("ski_steuerbox"), "gekoppelt": eebus_konfig.kopplung(daten), "zustand": (s or {}).get("zustand"), "stand": (s or {}).get("stand")},
+                      "ski_steuerbox": (k or {}).get("ski_steuerbox"), "gekoppelt": eebus_konfig.kopplung(daten), "zustand": (s or {}).get("zustand"), "stand": (s or {}).get("stand"), "lebt": eebus_konfig.dienst_lebt(daten, t)},
+            "protokoll": eebus_konfig.protokoll(daten, 40),
             "lasten": [{"schluessel": x["schluessel"], "name": x["name"]} for x in lasten.lade(daten)["lasten"]],
             "nachweis": netzgrenze.nachweis(daten, 30)}
 
@@ -978,7 +998,7 @@ def _konfig_hinweise(daten, max_alter=20.0):
 
 
 # Lesen geht ohne Anmeldung; diese Abfragen gehören zu den Einstellungen und brauchen sie.
-NUR_ANGEMELDET = ("/api/sicherung", "/api/watchdog", "/api/fernzugang", "/api/regler", "/api/system", "/api/geraete/einstellungen", "/api/netzbetreiber/qr")
+NUR_ANGEMELDET = ("/api/sicherung", "/api/watchdog", "/api/fernzugang", "/api/regler", "/api/system", "/api/geraete/einstellungen", "/api/netzbetreiber/qr", "/api/netzbetreiber/nachweis.pdf", "/api/stammdaten")
 # Ohne Anmeldung ist nicht zu sehen, was man nicht darf: die Seite bekommt die Marke `emm-gast`; alles mit der Klasse `nur-angemeldet` und der Menüpunkt „Einstellungen“ sind weg.
 GAST_KOPF = (b"<head><script>document.documentElement.classList.add('emm-gast')</script>"
              b"<style>.emm-gast .nur-angemeldet,.emm-gast nav.menue a[href^='/einstellungen']{display:none!important}</style>")
@@ -1128,6 +1148,19 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 self._senden(200, "application/json", json.dumps(_netzbetreiber_antwort(self.daten)))
             elif pfad == "/api/netzbetreiber/qr":
                 self._senden(200, "application/json", json.dumps(eebus_konfig.qr(self.daten) or {}))
+            elif pfad == "/api/netzbetreiber/protokoll":
+                self._senden(200, "application/x-ndjson; charset=utf-8", "".join(json.dumps(x, ensure_ascii=False) + "\n" for x in eebus_konfig.protokoll(self.daten)))
+            elif pfad == "/api/stoerungen":
+                self._senden(200, "application/json", json.dumps({"meldungen": stoerungen.aktuell(self.daten)}))
+            elif pfad == "/api/netzbetreiber/nachweis.pdf":
+                pdf = nachweis_pdf.erzeugen(self.daten, _anlagenname(), os.path.join(SYMBOL_ORDNER, "icon-192.png"))
+                self.send_response(200)
+                self.send_header("Content-Type", "application/pdf")
+                self.send_header("Content-Disposition", 'attachment; filename="emm_nachweis_%s.pdf"' % _tag())
+                self.send_header("Content-Length", str(len(pdf)))
+                self.send_header("Cache-Control", "no-store")
+                self.end_headers()
+                self.wfile.write(pdf)
             elif pfad == "/api/netzbetreiber/nachweis":
                 self._senden(200, "application/x-ndjson; charset=utf-8", "".join(json.dumps(x, ensure_ascii=False) + "\n" for x in netzgrenze.nachweis(self.daten)))
             elif pfad == "/einstellungen":
@@ -1164,6 +1197,9 @@ class Handler(http.server.BaseHTTPRequestHandler):
                     self._senden(200, "application/javascript; charset=utf-8", f.read())
             elif pfad == "/api/aktualisierung":
                 self._senden(200, "application/json", json.dumps(dict(aktualisierung.uebersicht(konfig_hinweise=_konfig_hinweise(self.daten)), gesperrt=_aktualisierung_sperre())))
+            elif pfad == "/api/stammdaten":
+                d = stammdaten.lesen(self.daten)
+                self._senden(200, "application/json", json.dumps({"werte": d, "vorschlag": "" if d["anlage"] else sicherung_konfig.name_vorschlag()}))
             elif pfad == "/api/fernzugang":
                 self._senden(200, "application/json", json.dumps(fernzugang_dienst.status()))
             elif pfad == "/api/lasthinweis":
@@ -1217,15 +1253,50 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 return self._anmeldung_post(pfad, d)
             if not self._angemeldet():
                 return self._senden(401, "application/json", json.dumps({"fehler": "Bitte anmelden"}))
+            if pfad == "/api/stammdaten":
+                try:
+                    return self._senden(200, "application/json", json.dumps({"ok": True, "werte": stammdaten.speichern(self.daten, d)}))
+                except ValueError as e:
+                    return self._senden(400, "application/json", json.dumps({"fehler": str(e)}))
+            if pfad == "/api/netzbetreiber/probe":
+                try:
+                    if d.get("ende") is True:
+                        netzprobe.beenden(self.daten)
+                        eebus_konfig.melde(self.daten, "probe_ende")
+                    else:
+                        st = lastautomatik.status_lesen(self.daten)
+                        if st is None or st.get("veraltet"):
+                            raise ValueError("Die Lastautomatik läuft nicht, die Probe hätte keine Wirkung")
+                        netzprobe.starten(self.daten, d.get("grenze_w"), d.get("minuten"))
+                        eebus_konfig.melde(self.daten, "probe_start", grenze_w=d.get("grenze_w"), minuten=d.get("minuten"))
+                except ValueError as e:
+                    return self._senden(400, "application/json", json.dumps({"fehler": str(e)}))
+                return self._senden(200, "application/json", json.dumps({"ok": True}))
+            if pfad == "/api/netzbetreiber/schalten":
+                try:
+                    netzschalten.schalten_setzen(self.daten, d.get("an"))
+                except ValueError as e:
+                    return self._senden(400, "application/json", json.dumps({"fehler": str(e)}))
+                return self._senden(200, "application/json", json.dumps({"ok": True}))
+            if pfad == "/api/netzbetreiber/einspeisung":
+                try:
+                    einspeisung.speichern(self.daten, d.get("anteile"), d.get("fest_w"))
+                except ValueError as e:
+                    return self._senden(400, "application/json", json.dumps({"fehler": str(e)}))
+                eebus_konfig.failsafe_abgleichen(self.daten)
+                return self._senden(200, "application/json", json.dumps({"ok": True}))
             if pfad in ("/api/netzbetreiber/geraet", "/api/netzbetreiber/entfernen"):
                 if pfad.endswith("geraet"):
                     netzgrenze.geraet_setzen(self.daten, d.get("geraet"), d.get("alt"))
                 else:
                     netzgrenze.geraet_entfernen(self.daten, d.get("name"))
+                eebus_konfig.failsafe_abgleichen(self.daten)
                 return self._senden(200, "application/json", json.dumps({"ok": True}))
-            if pfad in ("/api/netzbetreiber/ski", "/api/netzbetreiber/trennen"):
+            if pfad in ("/api/netzbetreiber/ski", "/api/netzbetreiber/trennen", "/api/netzbetreiber/an"):
                 if pfad.endswith("ski"):
                     eebus_konfig.ski_setzen(self.daten, d.get("ski"))
+                elif pfad.endswith("/an"):
+                    eebus_konfig.schalten(self.daten, d.get("an"))
                 else:
                     eebus_konfig.trennen(self.daten)
                 return self._senden(200, "application/json", json.dumps({"ok": True}))
@@ -1466,6 +1537,16 @@ def _adapter_netz(daten, a_daten):
     return adapter_liste, {"kandidaten": kand, "gewaehlt": netzzaehler.gewaehlt(a_daten)}
 
 
+def _nachweise_ablegen(daten):
+    """Hintergrund: stündlich die Tagesnachweise für den Netzbetreiber nachholen (nur Tage mit eingeschaltetem Empfang)."""
+    while True:
+        try:
+            nachweis_pdf.ablegen(daten, _anlagenname(), os.path.join(SYMBOL_ORDNER, "icon-192.png"))
+        except Exception as e:                                      # darf die Oberfläche nie stören
+            print("Nachweis ablegen: %s" % e, flush=True)
+        time.sleep(3600)
+
+
 def main(args):
     import argparse
     ap = argparse.ArgumentParser(prog="emm gui")
@@ -1476,6 +1557,7 @@ def main(args):
     Handler.daten = a.daten
     threading.Thread(target=_voll_aktualisieren, args=(a.daten,), daemon=True).start()
     threading.Thread(target=_statistik_aktualisieren, args=(a.daten,), daemon=True).start()
+    threading.Thread(target=_nachweise_ablegen, args=(a.daten,), daemon=True).start()
     srv = http.server.ThreadingHTTPServer((a.host, a.port), Handler)
     print("GUI auf %s:%d (Anzeige und Lasten-Verwaltung, schreibt nie auf Wechselrichter)" % (a.host, a.port), flush=True)
     srv.serve_forever()

@@ -13,7 +13,7 @@
 # angelegt, nicht aktiviert; die Uhr der Wechselrichter und die Beobachtung ihrer Einstellungen übernimmt der Kommunikator (siehe ANLEITUNG, RS485-Adapter).
 # Datenträger (empfohlen: USB-Stick oder Festplatte statt SD-Karte): DATENTRAEGER=/dev/sda1 oder DATENTRAEGER=UUID=<uuid>, ein BEREITS formatierter Datenträger (es wird nie
 # formatiert). Er wird per UUID mit `nofail` nach /mnt/emmdata eingehängt, /var/log liegt per Bind-Mount darauf (LOG_AUF_DATENTRAEGER=nein schaltet das ab).
-# ZUSATZDIENSTE=ja (Vorgabe) startet Prognose, Lastautomatik, Sicherung und Log-Pflege. Alle sind im Ausgangszustand untätig: die Prognose wartet auf den Standort, die Lastautomatik
+# ZUSATZDIENSTE=ja (Vorgabe) startet Prognose, Lastautomatik, Sicherung, Log-Pflege und den EEBUS-Dienst (Empfang aus). Alle sind im Ausgangszustand untätig: die Prognose wartet auf den Standort, die Lastautomatik
 # schaltet nichts ohne `aktiv` und freigegebene Lasten, die Sicherung überträgt erst mit „Sicherung aktiv“ und NAS-Angaben. ZUSATZDIENSTE=nein lässt sie aus.
 # WLAN_REGION=DE setzt die WLAN-Region (Vorgabe: aus der Zeitzone, nur für Europe/Berlin und ähnliche; sonst nichts).
 # WLAN_STABIL=ja (Vorgabe, nur mit WLAN-Gerät): unbegrenzt neu verbinden, Stromsparen aus, beim Raspberry-Pi-WLAN (brcmfmac) kein Funkzellenwechsel durch die
@@ -261,7 +261,7 @@ if [ -f "$UNITS/emm-shelly-zaehler.service" ]; then
 fi
 
 ZUSATZ=""
-[ "$ZUSATZDIENSTE" = ja ] && ZUSATZ="emm-prognose.service emm-lastautomatik.service emm-sicherung.service emm-log-pflege.timer"
+[ "$ZUSATZDIENSTE" = ja ] && ZUSATZ="emm-prognose.service emm-lastautomatik.service emm-sicherung.service emm-log-pflege.timer emm-eebus.service"
 
 echo "== Dienste aktivieren"
 systemctl daemon-reload

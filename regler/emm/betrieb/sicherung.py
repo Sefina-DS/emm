@@ -16,6 +16,7 @@ import time
 import urllib.parse
 import urllib.request
 import uuid
+from emm.kern import stammdaten
 
 RETRY_S = 1800              # nach einem Fehlversuch frühestens nach so langer Zeit wieder; verdoppelt sich mit jedem weiteren
 RETRY_MAX_S = 6 * 3600
@@ -246,7 +247,10 @@ def manifest_schreiben(pfad, m):
 def ziel(konfig, rel):
     """(Ordner auf der NAS, Dateiname) für eine Datei."""
     ordner, _, name = rel.rpartition("/")
-    teile = [konfig["nas"]["zielordner"].rstrip("/"), konfig["allgemein"]["anlage"]] + ([ordner] if ordner else [])
+    anlage = konfig["allgemein"]["anlage"]
+    if anlage == "anlage":                               # kein eigener Name gewählt: der aus den Angaben zur Anlage
+        anlage = stammdaten.ordnername(stammdaten.lesen(konfig["allgemein"].get("datenpfad", ""))["anlage"]) or anlage
+    teile = [konfig["nas"]["zielordner"].rstrip("/"), anlage] + ([ordner] if ordner else [])
     return "/".join(teile), name
 
 

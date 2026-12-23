@@ -113,5 +113,30 @@ class Haken(Basis):
             self.assertEqual(len(f.readlines()), 1)
 
 
+class Mindestleistung(unittest.TestCase):
+    def g(self, art, w, name=None, steuve=True):
+        return {"name": name or "%s%s" % (art, w), "kategorie": art, "anschluss_w": w, "steuve": steuve}
+
+    def w(self, *geraete):
+        return netzgrenze.mindestleistung(list(geraete))["w"]
+
+    def test_anzahl_und_gleichzeitigkeit(self):
+        box = lambda n: [self.g("wallbox", 11000, "b%d" % i) for i in range(n)]
+        self.assertEqual([self.w(*box(n)) for n in (1, 2, 3, 4, 9, 10)], [4200, 7560, 10500, 13020, 19320, 21210])
+
+    def test_klima_zaehlt_zusammen_als_eine(self):
+        self.assertIsNone(self.w(self.g("kuehlung", 2000)))
+        self.assertEqual(self.w(self.g("kuehlung", 2500, "a"), self.g("kuehlung", 2500, "b")), 4200)
+        self.assertEqual(self.w(self.g("kuehlung", 2500, "a"), self.g("kuehlung", 2500, "b"), self.g("waermepumpe", 7000)), 7560)
+
+    def test_ueber_11_kw(self):
+        self.assertEqual(self.w(self.g("waermepumpe", 15000)), 6000)
+        self.assertEqual(self.w(self.g("waermepumpe", 15000), self.g("wallbox", 11000)), 9360)
+
+    def test_nicht_gezaehlt(self):
+        e = netzgrenze.mindestleistung([self.g("wallbox", 4200, "klein"), self.g("sonstiges", 9000, "x"), self.g("wallbox", 11000, "alt", False)])
+        self.assertEqual((e["w"], e["nicht_gezaehlt"]), (None, ["klein", "x"]))
+
+
 if __name__ == "__main__":
     unittest.main()

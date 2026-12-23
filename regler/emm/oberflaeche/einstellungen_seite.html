@@ -93,7 +93,7 @@ a.knopf { background: var(--karte); color: var(--haus); border: 1px solid var(--
   <header><div class="kopfmarke"><a href="/" aria-label="EMM, zur Übersicht" title="EMM"><img src="/icon-192.png" width="44" height="44" alt="EMM"></a><h1>Einstellungen</h1></div></header>
   <nav class="menue" aria-label="Menü"><a href="/">Übersicht</a><a href="/geraete">Geräte</a><a href="/netzbetreiber">Netzbetreiber</a><a href="/informationen">Informationen</a><a href="/einstellungen" class="aktiv">Einstellungen</a></nav>
   <nav class="unter" aria-label="Einstellungen"><button type="button" id="reiter-anlage" class="aktiv">Anlage</button><button type="button" id="reiter-geraete">Geräte</button><button type="button" id="reiter-lasten">Lasten</button><button type="button" id="reiter-regler">Regler</button><button type="button" id="reiter-system">System</button></nav>
-  <nav class="unter zweit" id="sys-unter" aria-label="System" style="display:none"><button type="button" id="reiter-netzwerk">Netzwerk</button><button type="button" id="reiter-speicher">Speicher</button><button type="button" id="reiter-anmeldung">Anmeldung</button><button type="button" id="reiter-darst">Darstellung</button><button type="button" id="reiter-fernzugang">Fernzugang</button><button type="button" id="reiter-sicherung">Sicherung</button><button type="button" id="reiter-aktualisierung">Aktualisierung</button></nav>
+  <nav class="unter zweit" id="sys-unter" aria-label="System" style="display:none"><button type="button" id="reiter-stammdaten">Diese Anlage</button><button type="button" id="reiter-netzwerk">Netzwerk</button><button type="button" id="reiter-speicher">Speicher</button><button type="button" id="reiter-anmeldung">Anmeldung</button><button type="button" id="reiter-darst">Darstellung</button><button type="button" id="reiter-fernzugang">Fernzugang</button><button type="button" id="reiter-sicherung">Sicherung</button><button type="button" id="reiter-aktualisierung">Aktualisierung</button></nav>
   <section class="karte" id="sys-allgemein" aria-label="Neustarts" style="display:none"><div data-fehler="allgemein" data-knopf="Fehlerbehandlung: Neustarts"></div><div id="w-kopf" class="leise"></div></section>
 
 <div id="panel-anlage">
@@ -161,6 +161,21 @@ a.knopf { background: var(--karte); color: var(--haus); border: 1px solid var(--
 
 </div>
 
+<div id="panel-stammdaten" style="display:none">
+  <section class="karte" aria-label="Diese Anlage">
+    <h2>Diese Anlage</h2>
+    <p class="leise">Einmal eintragen. Name, Anschrift und Zählerangaben stehen im Kopf des Nachweises für den Netzbetreiber; der Name der Anlage wird auch für Sicherung und Fernzugang vorgeschlagen. Alles ist freiwillig, liegt auf diesem Gerät und wird mitgesichert. Ein schon eingerichteter Fernzugang behält seinen Namen.</p>
+    <form id="st-formular" class="stapel">
+      <label for="st-anlage">Name der Anlage</label><input id="st-anlage" type="text" maxlength="40" placeholder="haus-mueller">
+      <label for="st-name">Dein Name</label><input id="st-name" type="text" maxlength="80" autocomplete="name">
+      <label for="st-strasse">Straße und Hausnummer</label><input id="st-strasse" type="text" maxlength="80" autocomplete="street-address">
+      <label for="st-ort">Postleitzahl und Ort</label><input id="st-ort" type="text" maxlength="80">
+      <label for="st-zaehlernummer">Zählernummer (steht am Stromzähler und auf der Rechnung)</label><input id="st-zaehlernummer" type="text" maxlength="80">
+      <label for="st-marktlokation">Marktlokation (MaLo-ID, steht auf der Rechnung)</label><input id="st-marktlokation" type="text" maxlength="80">
+      <div class="aktionen"><button type="submit" class="haupt">Speichern</button> <span id="st-meldung" class="leise"></span></div>
+    </form>
+  </section>
+</div>
 <div id="panel-darst" style="display:none">
   <section class="karte" aria-label="Darstellung">
     <h2>Darstellung</h2>
@@ -1045,7 +1060,7 @@ a.knopf { background: var(--karte); color: var(--haus); border: 1px solid var(--
   schutzZeigen();
 
   // ---- Unterreiter ----
-  var SYSTEM = ["netzwerk", "speicher", "anmeldung", "darst", "fernzugang", "sicherung", "aktualisierung"], sysZuletzt = "netzwerk";
+  var SYSTEM = ["stammdaten", "netzwerk", "speicher", "anmeldung", "darst", "fernzugang", "sicherung", "aktualisierung"], sysZuletzt = "stammdaten";
   function reiter(name) {
     if (name === "system") name = sysZuletzt;
     var alle = ["anlage", "geraete", "lasten", "regler"].concat(SYSTEM);
@@ -1067,7 +1082,23 @@ a.knopf { background: var(--karte); color: var(--haus); border: 1px solid var(--
     if (name === "aktualisierung") aLaden(true);
     if (name === "regler") rLaden();
     if (name === "fernzugang") fLaden();
+    if (name === "stammdaten") stLaden();
   }
+  // ---- Diese Anlage ----
+  var ST = ["anlage", "name", "strasse", "ort", "zaehlernummer", "marktlokation"];
+  function stLaden() {
+    api("/api/stammdaten").then(function (d) {
+      if (!d.werte) { document.getElementById("st-meldung").textContent = d.fehler || ""; return; }
+      ST.forEach(function (k) { document.getElementById("st-" + k).value = d.werte[k] || (k === "anlage" ? d.vorschlag || "" : ""); });
+    });
+  }
+  document.getElementById("reiter-stammdaten").onclick = function () { reiter("stammdaten"); };
+  document.getElementById("st-formular").onsubmit = function (ev) {
+    ev.preventDefault();
+    var d = {}, m = document.getElementById("st-meldung");
+    ST.forEach(function (k) { d[k] = document.getElementById("st-" + k).value; });
+    api("/api/stammdaten", d).then(function (r) { m.textContent = r.fehler || "Gespeichert."; }).catch(function () { m.textContent = "Die Oberfläche antwortet nicht."; });
+  };
   document.getElementById("reiter-anlage").onclick = function () { reiter("anlage"); };
   document.getElementById("reiter-geraete").onclick = function () { reiter("geraete"); };
   document.getElementById("reiter-lasten").onclick = function () { reiter("lasten"); };
@@ -1419,6 +1450,7 @@ a.knopf { background: var(--karte); color: var(--haus); border: 1px solid var(--
       box.appendChild(el("h3", "1. Fernzugang vorbereiten"));
       box.appendChild(el("p", "Das Gerät erzeugt einen Schlüssel (der geheime Teil verlässt es nie) und eine Beitrittsdatei, die du deinem Betreuer schickst. Es wird noch kein Tunnel aufgebaut.", "leise"));
       var n = feld("Name dieses Geräts (für den Betreuer)", fEingabe.name, "text", { maxlength: "40", placeholder: "zum Beispiel Haus Mustermann" });
+      if (!fEingabe.name) api("/api/stammdaten").then(function (s) { var v = s.werte && s.werte.anlage; if (v && !n.input.value) { n.input.value = v; fEingabe.name = v; } });
       n.input.oninput = function () { fEingabe.name = n.input.value; };
       box.appendChild(n); box.appendChild(fCodeFeld());
       var l = el("label"), c = el("input"); c.type = "checkbox"; c.checked = fEingabe.ok; c.onchange = function () { fEingabe.ok = c.checked; };
@@ -1712,7 +1744,7 @@ a.knopf { background: var(--karte); color: var(--haus); border: 1px solid var(--
   setInterval(function () { if (document.getElementById("panel-lasten").style.display !== "none" || document.getElementById("panel-geraete").style.display !== "none") lLaden(); }, 2500);
   var gemerkt = "anlage";
   try { gemerkt = localStorage.getItem("einstellungen-reiter") || "anlage"; } catch (e) { }
-  reiter(location.hash === "#system" ? "system" : location.hash === "#aktualisierung" ? "aktualisierung" : location.hash === "#geraete" ? "geraete" : location.hash === "#lasten" ? "lasten" : location.hash === "#regler" ? "regler" : location.hash === "#fernzugang" ? "fernzugang" : gemerkt === "geraete" || gemerkt === "lasten" || gemerkt === "darst" || gemerkt === "watchdog" || gemerkt === "sicherung" || gemerkt === "aktualisierung" || gemerkt === "regler" || gemerkt === "fernzugang" ? gemerkt : "anlage");
+  reiter(location.hash === "#system" ? "system" : location.hash === "#aktualisierung" ? "aktualisierung" : location.hash === "#geraete" ? "geraete" : location.hash === "#lasten" ? "lasten" : location.hash === "#regler" ? "regler" : location.hash === "#fernzugang" ? "fernzugang" : gemerkt === "stammdaten" || gemerkt === "geraete" || gemerkt === "lasten" || gemerkt === "darst" || gemerkt === "watchdog" || gemerkt === "sicherung" || gemerkt === "aktualisierung" || gemerkt === "regler" || gemerkt === "fernzugang" ? gemerkt : "anlage");
 </script>
 <script src="/leiste.js"></script>
 </body>

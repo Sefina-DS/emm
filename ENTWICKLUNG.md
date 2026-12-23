@@ -9,6 +9,7 @@
 | `regler/emm/transport` | Zugriff auf die Leitung (RS485/Modbus RTU), ohne Register |
 | `regler/emm/oberflaeche` | Weboberfläche (nur Standardbibliothek) |
 | `geraeteschicht/profile` | Geräteprofile (TOML): Register und Bedeutung je Gerät |
+| `eebus` | EEBUS-Dienst (Go): nimmt Begrenzungen nach §14a und §9 entgegen; `python eebus/bauen.py --ziel regler/emm/bin` |
 | `poller`, `watchdog`, `sicherung`, `logpflege`, `installation` | Abfrager, Überwachung, Datensicherung, Log-Pflege, Installationsskript |
 | `update` | Aktualisierung: prüfen, einspielen, zurückrollen ([update/LIESMICH.md](update/LIESMICH.md)) |
 | `regler/tests` | Tests (`python -m unittest discover` im Ordner `regler/tests`) |

@@ -49,6 +49,7 @@ table { border-collapse: collapse; width: 100%; font-size: .9rem; }
 th, td { text-align: left; padding: 5px 8px 5px 0; border-top: 1px solid var(--linie); vertical-align: top; }
 th { color: var(--leise); font-weight: 400; }
 .rollen { overflow-x: auto; }
+.karte a { color: var(--haus); }
 #eebus td { overflow-wrap: anywhere; }
 #eebus td:first-child { overflow-wrap: normal; width: 40%; }
 form { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 8px 12px; }
@@ -57,6 +58,7 @@ input, select, button { font: inherit; padding: 6px 8px; border: 1px solid var(-
 button { cursor: pointer; }
 .emm-gast .nur-angemeldet { display: none !important; }
 [hidden] { display: none !important; }
+  .emm-gast #pdfzeile { display: none; }
 </style>
 <script>try{var t=localStorage.getItem("thema");if(t)document.documentElement.setAttribute("data-theme",t);}catch(e){}</script>
 </head>
@@ -67,7 +69,7 @@ button { cursor: pointer; }
   </header>
   <nav class="menue" aria-label="Menü"><a href="/">Übersicht</a><a href="/geraete">Geräte</a><a href="/netzbetreiber" class="aktiv">Netzbetreiber</a><a href="/informationen">Informationen</a><a href="/einstellungen">Einstellungen</a></nav>
 
-  <section class="karte"><h2>Jetzt <span class="marke">EMM rechnet nur mit, geschaltet wird noch nichts</span></h2>
+  <section class="karte"><h2>Jetzt <span class="marke" id="schaltmarke">EMM rechnet nur mit, geschaltet wird nichts</span></h2>
     <p class="gross" id="jetzt">lädt ...</p>
     <div class="leise" id="jetzttext"></div>
     <div id="hinweise"></div>
@@ -75,6 +77,7 @@ button { cursor: pointer; }
 
   <section class="karte"><h2>Verbindung zur Steuerbox (EEBUS)</h2>
     <div class="rollen"><table id="eebus"></table></div>
+    <p class="nur-angemeldet"><button type="button" id="schalter" disabled>Empfang einschalten</button> <span class="fehler-text" id="smeldung" role="status"></span></p>
     <div class="nur-angemeldet">
       <h2 style="margin-top:14px">Steuerbox koppeln</h2>
       <div id="qrbereich" hidden>
@@ -91,11 +94,22 @@ button { cursor: pointer; }
       </form>
       <div class="fehler-text" id="kmeldung" role="status"></div>
     </div>
-    <p class="leise">Ein- und Ausschalten des Empfangs folgt.</p>
   </section>
 
   <section class="karte"><h2>Betroffene Geräte</h2>
     <div class="rollen"><table id="geraete"></table></div>
+    <div class="nur-angemeldet">
+    <p><label style="flex-direction:row;align-items:center;gap:8px;color:var(--text);font-size:1rem"><input type="checkbox" id="schaltenan"> Bei einer Begrenzung die verknüpften Geräte wirklich ausschalten</label>
+      <span class="leise">Gilt für Geräte mit „Ein / Aus“ und verknüpfter Last: Das Relais wird ausgeschaltet, auch wenn etwas anderes es eingeschaltet hat. Die Lastautomatik muss dafür laufen.</span></p>
+    <p id="schaltstand" class="leise"></p>
+    <p><b>Probe-Begrenzung</b><br><span class="leise">EMM tut kurz so, als käme eine Vorgabe des Netzbetreibers. So siehst du, ob die richtigen Geräte ausgehen und wieder angehen. Sie endet von selbst.
+      Geschaltet wird nur, wenn der Haken oben gesetzt ist. Im Nachweis steht „PROBE“ dabei.</span></p>
+    <p>Höchstens <input type="number" id="probew" min="0" step="100" value="4200" style="width:7em"> W für <input type="number" id="probemin" min="1" max="15" value="5" style="width:4.5em"> Minuten
+      <button type="button" id="probestart">Probe starten</button> <button type="button" id="probeende">Probe beenden</button></p>
+    <p id="probestand" class="leise"></p>
+    </div>
+    <p id="mindest"></p>
+    <p class="leise" id="mindesttext"></p>
     <div class="nur-angemeldet">
       <h2 style="margin-top:14px" id="formtitel">Gerät hinzufügen</h2>
       <form id="form">
@@ -116,9 +130,23 @@ button { cursor: pointer; }
     </div>
   </section>
 
+  <section class="karte"><h2>Protokoll EEBUS <span class="marke">Schalten, Verbindung, Vorgaben</span></h2>
+    <div class="rollen"><table id="protokoll"></table></div>
+    <p><a href="/api/netzbetreiber/protokoll" download="eebus_protokoll.jsonl">Ganzes Protokoll herunterladen</a></p>
+  </section>
+
+  <section class="karte"><h2>Einspeisung <span class="marke">was ins Netz darf</span></h2>
+    <p id="einspjetzt"></p>
+    <p class="leise">Trage je Wechselrichter ein, wie viel Prozent seiner Modulleistung er einspeisen darf (§ 9 EEG, das sagt dir dein Netzbetreiber oder Elektriker). Balkonkraftwerke zählen nicht. EMM drosselt damit noch nichts.</p>
+    <div class="rollen"><table id="einsptab"></table></div>
+    <p><label>Oder ein fester Wert in kW, wenn dir der Netzbetreiber einen nennt (leer = aus den Prozenten)<br><input id="einspfest" type="number" step="0.01" min="0"></label></p>
+    <p><button type="button" id="einspknopf">Speichern</button> <span id="einspmeldung" class="leise"></span></p>
+  </section>
   <section class="karte"><h2>Nachweis <span class="marke">letzte Änderungen</span></h2>
     <div class="rollen"><table id="nachweis"></table></div>
-    <p><a href="/api/netzbetreiber/nachweis" download="netzgrenze_nachweis.jsonl">Ganzen Nachweis herunterladen</a></p>
+    <p class="leise">Solange der Empfang eingeschaltet ist, legt EMM für jeden Tag einen Nachweis mit allen Störungen auf dem Gerät ab (Ordner <code>bericht/nachweise</code>, in der Sicherung enthalten).</p>
+    <p id="pdfzeile"><a href="/api/netzbetreiber/nachweis.pdf" download>Nachweis als PDF herunterladen</a><br><span class="leise">Name und Anschrift dafür unter Einstellungen, System, „Diese Anlage“.</span></p>
+    <p class="leise"><a href="/api/netzbetreiber/nachweis" download="netzgrenze_nachweis.jsonl">Rohdaten (für Techniker)</a></p>
   </section>
 </div>
 <script>
@@ -144,6 +172,28 @@ button { cursor: pointer; }
     post("/api/netzbetreiber/ski", { ski: this.ski.value }, "kmeldung", function () { $("skiform").reset(); });
   });
   $("trennen").onclick = function () { if (confirm("Die Steuerbox trennen? Danach kann sie keine Vorgaben mehr schicken.")) post("/api/netzbetreiber/trennen", {}, "kmeldung", function () {}); };
+  $("schalter").onclick = function () {
+    var an = this.getAttribute("data-an") === "1";
+    var frage = an ? "Empfang ausschalten? Der Netzbetreiber kann dann nicht mehr begrenzen." : "Empfang einschalten? Ohne verbundene Steuerbox gilt zuerst 2 Minuten lang der Ersatzwert.";
+    if (confirm(frage)) post("/api/netzbetreiber/an", { an: !an }, "smeldung", function () {});
+  };
+  function ereignis(x) {
+    var s = x.status || {}, ski = x.ski ? " (SKI " + x.ski.slice(0, 8) + "…)" : "";
+    var TEXT = { dienst_start: "Dienst gestartet", dienst_ende: "Dienst beendet", empfang_ein: "Empfang läuft", empfang_aus: "Empfang beendet",
+      verbunden: "Steuerbox verbunden" + ski, getrennt: "Verbindung zur Steuerbox verloren" + ski, gekoppelt: "Per QR-Code gekoppelt", entkoppelt: "Entkoppelt: " + x.grund,
+      kopplung_abgelehnt: "Kopplungsanfrage abgelehnt: " + x.grund, ski_eingetragen: "Dienst hat die SKI übernommen" + ski, ski_gespeichert: "SKI in der Oberfläche gespeichert" + ski,
+      trennen: "In der Oberfläche getrennt", failsafe: "Failsafe-Wert von der Steuerbox: " + watt(x.wert_w), ersatzwert: "Ersatzwert aus der Geräteliste: " + watt(x.wert_w), failsafe_einspeisung: "Ersatzwert Einspeisung von der Steuerbox: " + watt(x.wert_w), einstellung: "Einstellung der Steuerbox " + (x.angenommen ? "angenommen" : "abgelehnt") };
+    if (x.art === "probe_start") return "PROBE gestartet: " + watt(x.grenze_w) + " für " + x.minuten + " Minuten";
+    if (x.art === "probe_ende") return "PROBE von Hand beendet";
+    if (x.art === "luecke") return "EMM war nicht erreichbar seit " + new Date(x.von).toLocaleString("de-DE");
+    if (x.art === "schalter") return x.an ? "In der Oberfläche eingeschaltet" : "In der Oberfläche ausgeschaltet";
+    if (x.art === "einspeisegrenze") return "Einspeisevorgabe " + watt(x.wert_w) + (x.aktiv ? "" : " (nicht aktiv)") + ": " + (x.angenommen ? "angenommen" : "abgelehnt");
+    if (x.art === "zustand_einspeisung") return "Einspeisung: " + (ZUSTAND[s.zustand] || s.zustand) + ", " + (s.grenze_w === null || s.grenze_w === undefined ? "unbegrenzt" : "begrenzt auf " + watt(s.grenze_w));
+    if (x.art === "grenze") return "Vorgabe " + watt(x.wert_w) + (x.aktiv ? "" : " (nicht aktiv)") + (x.dauer_s ? " für " + Math.round(x.dauer_s / 60) + " Min." : "") + ": " + (x.angenommen ? "angenommen" : "abgelehnt");
+    if (x.art === "zustand") return "Zustand: " + (ZUSTAND[s.zustand] || s.zustand) + ", " + (s.grenze_w === null || s.grenze_w === undefined ? "unbegrenzt" : "begrenzt auf " + watt(s.grenze_w));
+    return TEXT[x.art] || x.art;
+  }
+  var ZUSTAND = { init: "wartet auf die Steuerbox", gefuehrt: "Steuerbox verbunden", failsafe: "Failsafe: Steuerbox fehlt", autonom: "ohne Steuerbox, unbegrenzt", aus: "ausgeschaltet" };
   function qrLaden() {
     if (document.documentElement.classList.contains("emm-gast")) return;
     fetch("/api/netzbetreiber/qr", { cache: "no-store" }).then(function (r) { return r.ok ? r.json() : null; }).then(function (q) {
@@ -184,7 +234,7 @@ button { cursor: pointer; }
     zeile(tab, ["Empfang", !e.eingerichtet ? "nicht eingerichtet" : e.an ? "eingeschaltet" : "ausgeschaltet"]);
     if (e.eingerichtet) {
       var alt = !e.stand || Math.abs(d.jetzt - e.stand) > 30;
-      zeile(tab, ["Zustand", !e.an ? "–" : alt ? "unbekannt, der Dienst meldet sich nicht" : ({ init: "wartet auf die Steuerbox", gefuehrt: "Steuerbox verbunden", failsafe: "Failsafe: Steuerbox fehlt", autonom: "ohne Steuerbox, unbegrenzt" })[e.zustand] || "–"]);
+      zeile(tab, ["Zustand", !e.an ? "–" : alt ? "unbekannt, der Dienst meldet sich nicht" : ZUSTAND[e.zustand] || "–"]);
       zeile(tab, ["Letzte Meldung des Dienstes", zeit(e.stand) + (e.an && alt ? " (veraltet)" : "")]);
       zeile(tab, ["Failsafe-Wert", watt(e.failsafe_w)]);
     }
@@ -192,6 +242,13 @@ button { cursor: pointer; }
     if (e.gekoppelt) box.push("per QR-Code gekoppelt" + (e.gekoppelt.ski ? ", SKI " + e.gekoppelt.ski : ""));
     if (e.ski_steuerbox) box.push("eingetragen, SKI " + e.ski_steuerbox);
     zeile(tab, ["Steuerbox", box.join(" · ") || "noch keine"]);
+
+    var sk = $("schalter"); sk.setAttribute("data-an", e.an ? "1" : "0"); sk.textContent = e.an ? "Empfang ausschalten" : "Empfang einschalten";
+    sk.disabled = !e.an && !e.lebt;
+    if (!e.lebt) zeile(tab, ["Dienst", "emm-eebus läuft auf diesem Gerät nicht"]);
+    var p = $("protokoll"); p.textContent = "";
+    if (!d.protokoll.length) zeile(p, ["Noch keine Einträge."]);
+    else d.protokoll.slice().reverse().forEach(function (x) { zeile(p, [new Date(x.t).toLocaleString("de-DE"), ereignis(x)]); });
 
     var g = $("geraete"); g.textContent = "";
     if (!d.geraete.length) zeile(g, ["Noch kein Gerät beschrieben."]);
@@ -205,6 +262,22 @@ button { cursor: pointer; }
         zeile(g, [x.name, ARTEN[x.kategorie], x.steuve ? "ja" : "nein", watt(x.anschluss_w), WEGE[x.stellweg], x.prioritaet >= 1000 ? "–" : String(x.prioritaet), z ? watt(z.wunsch_w) : "–", z ? watt(z.zugeteilt_w) + " (" + TEIL[z.art] + ")" : "–", k]);
       });
     }
+    $("schaltenan").checked = d.schalten;
+    $("schaltmarke").textContent = d.schalten ? "EMM schaltet die verknüpften Geräte" : "EMM rechnet nur mit, geschaltet wird nichts";
+    var ohne = d.geraete.filter(function (g) { return g.steuve && (g.stellweg !== "ein_aus" || !g.last); }).map(function (g) { return g.name; });
+    $("schaltstand").textContent = (d.ausgeschaltet.length ? "Wegen der Begrenzung aus: " + d.ausgeschaltet.join(", ") + ". " : "") + (ohne.length ? "Kann EMM nicht schalten: " + ohne.join(", ") + "." : "");
+    einspZeigen(d.einspeisung);
+    $("probeende").disabled = !d.probe;
+    $("probestart").disabled = !!d.probe || !d.automatik_laeuft;
+    $("probestand").textContent = d.probe ? "Probe läuft bis " + new Date(d.probe.bis * 1000).toLocaleTimeString("de-DE", { hour: "2-digit", minute: "2-digit" }) + " Uhr."
+      : (d.automatik_laeuft ? "" : "Die Lastautomatik läuft nicht: Eine Probe hätte keine Wirkung.");
+    var m = d.mindest;
+    $("mindest").textContent = m.w === null ? "" : "Mindestens aus dem Netz zugesichert: " + watt(m.w) + ". Dieser Wert gilt auch, wenn die Steuerbox nichts vorgibt.";
+    var mt = m.einheiten.map(function (x) { return ARTEN[x.art] + " " + watt(x.anschluss_w) + (x.anzahl > 1 ? " (" + x.anzahl + " Geräte zusammen)" : ""); });
+    var satz = m.w === null ? (d.geraete.length ? "Keine steuerbare Verbrauchseinrichtung über 4,2 kW in der Liste." : "") : "Gerechnet nach BK6-22-300, Anlage 1, Ziffer 4.5.2 mit " + m.einheiten.length + " steuerbaren Verbrauchseinrichtungen: " + mt.join(", ") + ".";
+    if (m.nicht_gezaehlt.length) satz += " Nicht mitgezählt: " + m.nicht_gezaehlt.join(", ") + ".";
+    $("mindesttext").textContent = satz;
+
     var s = F.last, wahl = s.value; s.textContent = "";
     [{ schluessel: "", name: "keine" }].concat(d.lasten).forEach(function (l) { var o = el("option", l.name); o.value = l.schluessel; s.appendChild(o); });
     s.value = wahl;
@@ -224,6 +297,37 @@ button { cursor: pointer; }
       .then(function (d) { if (d.fehler && !d.quellen) { $("jetzt").textContent = d.fehler; return; } zeigen(d); })
       .catch(function () { $("jetzt").textContent = "Keine Verbindung."; });
   }
+  var EINSP = null;
+  function kw(w) { return (w / 1000).toLocaleString("de-DE", { maximumFractionDigits: 2 }) + " kW"; }
+  function einspZeigen(e) {
+    var satz = e.grenze_w === null ? (e.fehlt.length ? "Für die Berechnung fehlen die Modulangaben bei: " + e.fehlt.join(", ") + " (unter „Geräte“)." : "Noch keine Einspeisegrenze eingetragen.") : "Eingetragene Einspeisegrenze: " + kw(e.grenze_w) + ".";
+    if (e.box_w !== null) satz += " Vorgabe der Steuerbox: " + kw(e.box_w) + ".";
+    $("einspjetzt").textContent = satz;
+    var sig = JSON.stringify([e.erzeuger, e.fest_w]);
+    if (sig === EINSP) return;                                   // Eingaben beim Neuladen nicht überschreiben
+    EINSP = sig;
+    var t = $("einsptab"); t.textContent = "";
+    zeile(t, ["Wechselrichter", "Module", "darf einspeisen (%)"], "th");
+    e.erzeuger.forEach(function (x) {
+      var i = el("input"); i.type = "number"; i.min = 0; i.max = 100; i.step = 1; i.value = x.prozent === null ? 100 : x.prozent; i.setAttribute("data-s", x.schluessel); i.style.width = "6em";
+      zeile(t, [x.name, x.wp ? (x.wp / 1000).toLocaleString("de-DE") + " kWp" : "fehlt", i]);
+    });
+    $("einspfest").value = e.fest_w === null ? "" : e.fest_w / 1000;
+  }
+  $("einspknopf").onclick = function () {
+    var anteile = {};
+    $("einsptab").querySelectorAll("input").forEach(function (i) { if (i.value !== "") anteile[i.getAttribute("data-s")] = Number(i.value); });
+    var f = $("einspfest").value;
+    post("/api/netzbetreiber/einspeisung", { anteile: anteile, fest_w: f === "" ? null : Math.round(Number(f) * 1000) }, "einspmeldung", function () { EINSP = null; $("einspmeldung").textContent = "Gespeichert."; });
+  };
+  $("schaltenan").onchange = function () { post("/api/netzbetreiber/schalten", { an: $("schaltenan").checked }, "schaltstand", function () {}); };
+  function probeSenden(koerper) { post("/api/netzbetreiber/probe", koerper, "probestand", function () { laden(); if (window.emmLeisteNeuLaden) window.emmLeisteNeuLaden(); }); }
+  $("probestart").onclick = function () {
+    var w = parseFloat($("probew").value), m = parseFloat($("probemin").value);
+    if (!confirm("Probe mit " + w + " W für " + m + " Minuten starten? " + ($("schaltenan").checked ? "Geräte werden wirklich ausgeschaltet." : "Es wird nur gerechnet, nichts geschaltet."))) return;
+    probeSenden({ grenze_w: w, minuten: m });
+  };
+  $("probeende").onclick = function () { probeSenden({ ende: true }); };
   artFelder(); laden(); qrLaden();
   setInterval(laden, 5000);
 </script>

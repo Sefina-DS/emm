@@ -17,6 +17,8 @@ import math
 import os
 import time
 
+from emm.kern import netzprobe
+
 QUELLEN = {"eebus": "eebus_lpc.json"}                # Name (= konfig/<name>.json) -> Statusdatei in bericht/
 ERSATZ_W = 4200.0
 MAX_ALTER_S = 30.0
@@ -51,10 +53,10 @@ def _quelle_lesen(daten, name, datei, t):
         if not isinstance(k.get("an"), bool):
             raise ValueError
     except (OSError, ValueError):
-        return {"quelle": name, "grenze_w": ERSATZ_W, "grund": "Einstellung ungültig"}
+        return {"quelle": name, "grenze_w": ersatz_w(daten), "grund": "Einstellung ungültig"}
     if not k["an"]:
         return None
-    ersatz = k["failsafe_w"] if _zahl(k.get("failsafe_w")) else ERSATZ_W
+    ersatz = k["failsafe_w"] if _zahl(k.get("failsafe_w")) else ersatz_w(daten)
     try:
         s = _json_lesen(os.path.join(daten, "bericht", datei))
         stand, grenze, failsafe, bis = s["stand"], s["grenze_w"], s["failsafe_w"], s["gueltig_bis"]
@@ -73,8 +75,56 @@ def grenze_lesen(daten, t=None):
     """(strengste Grenze in W oder None, Liste der aktiven Quellen)."""
     t = time.time() if t is None else t
     quellen = [q for q in (_quelle_lesen(daten, n, d, t) for n, d in sorted(QUELLEN.items())) if q]
+    probe = netzprobe.stand(daten, t)
+    if probe:
+        quellen.append({"quelle": "probe", "grenze_w": probe["grenze_w"], "grund": "Probe"})
     werte = [q["grenze_w"] for q in quellen if q["grenze_w"] is not None]
     return (min(werte) if werte else None), quellen
+
+
+# --- Mindestleistung ---------------------------------------------------------------------------------------------------
+# BK6-22-300 Anlage 1, Ziffern 2.4 und 4.5.2 (Steuerung mittels Energiemanagement).
+
+GZF = {2: 0.8, 3: 0.75, 4: 0.7, 5: 0.65, 6: 0.6, 7: 0.55, 8: 0.5}      # ab 9: 0,45
+SCHWELLE_W = 4200.0
+GROSS_W = 11000.0
+SKALIERUNG = 0.4
+GEBUENDELT = ("waermepumpe", "kuehlung")                               # je Art zählt die Summe als eine Einrichtung
+EINZELN = ("wallbox", "speicher")
+
+
+def mindestleistung(geraete):
+    """{"w": Mindestbezug aus dem Netz oder None ohne betroffene Einrichtung, "einheiten": [{art, anschluss_w, anzahl}], "nicht_gezaehlt": [Namen]}."""
+    einheiten, summen, rest = [], {}, []
+    steuve = [g for g in geraete if g["steuve"]]
+    for art in GEBUENDELT:
+        teil = [g for g in steuve if g["kategorie"] == art]
+        summe = sum(g["anschluss_w"] for g in teil)
+        if summe > SCHWELLE_W:
+            einheiten.append({"art": art, "anschluss_w": summe, "anzahl": len(teil)})
+            summen[art] = summe
+        else:
+            rest += [g["name"] for g in teil]
+    for g in steuve:
+        if g["kategorie"] in EINZELN and g["anschluss_w"] > SCHWELLE_W:
+            einheiten.append({"art": g["kategorie"], "anschluss_w": g["anschluss_w"], "anzahl": 1})
+        elif g["kategorie"] not in GEBUENDELT:
+            rest.append(g["name"])
+    n = len(einheiten)
+    if not n:
+        return {"w": None, "einheiten": [], "nicht_gezaehlt": rest}
+    sockel = SCHWELLE_W
+    if any(x > GROSS_W for x in summen.values()):
+        sockel = max(SKALIERUNG * x for x in summen.values())
+    w = sockel + (n - 1) * GZF.get(n, 0.45) * SCHWELLE_W if n > 1 else sockel
+    return {"w": round(w), "einheiten": einheiten, "nicht_gezaehlt": rest}
+
+
+def ersatz_w(daten):
+    """Wert, der ohne Vorgabe der Steuerbox gilt: die Mindestleistung laut Geräteliste, ohne Liste 4,2 kW."""
+    geraete, fehler = geraete_lesen(daten)
+    w = None if fehler else mindestleistung(geraete)["w"]
+    return ERSATZ_W if w is None else w
 
 
 # --- Gerätebeschreibung -------------------------------------------------------------------------------------------------

@@ -12,11 +12,16 @@ sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."
 from emm.kern import lastautomatik as la, sonne                      # noqa: E402
 
 T0 = 1_800_000_000.0                                                    # beliebiger Zeitpunkt
-CFG = la.Konfig(haltezeit_ein_s=60, haltezeit_aus_s=30, min_an_s=120, min_aus_s=120, reserve_w=200, marge_w=100, bestaendig_s=0.0)       # Beständigkeitsfenster aus (eigene Tests unten)
+CFG = la.Konfig(einspeise_grenze_w=20250.0, haltezeit_ein_s=60, haltezeit_aus_s=30, min_an_s=120, min_aus_s=120, reserve_w=200, marge_w=100, bestaendig_s=0.0)       # Beständigkeitsfenster aus (eigene Tests unten)
 CFG_BEST = la.Konfig(**dict(CFG.__dict__, bestaendig_s=600.0))
 LASTEN = [{"schluessel": "l1", "name": "Flur L1", "nennleistung_w": 1300.0, "prioritaet": 0},
           {"schluessel": "l2", "name": "Flur L2", "nennleistung_w": 1300.0, "prioritaet": 1},
           {"schluessel": "l3", "name": "Flur L3", "nennleistung_w": 1300.0, "prioritaet": 2}]
+
+
+def KONFIG():
+    """Mit der Einspeisegrenze der Beispielanlage."""
+    return la.Konfig(einspeise_grenze_w=20250.0)
 
 
 def eingabe(t, soc=100.0, netz=0.0, akku=0.0, untergang_in_h=5.0, hoehe=30.0, alter=5.0, p_real=0.0, ok=True, prog=None, pv_w=None, haus_w=None):
@@ -114,7 +119,7 @@ class TestEntscheidung(unittest.TestCase):
 
     def test_akkubedarf_ist_begrenzt(self):
         out, _ = lauf([(0, dict(soc=40.0, netz=0, akku=0, untergang_in_h=0.3))])
-        self.assertLessEqual(out[0]["bedarf_w"], la.Konfig().max_lade_w)
+        self.assertLessEqual(out[0]["bedarf_w"], KONFIG().max_lade_w)
 
     def test_fremdschaltung_zaehlt_nicht_zum_ueberschuss(self):
         # Ofen L1 läuft von außen (Hausbewohner, Shelly-App) mit 1300 W: Der Überschuss darf diese Leistung nicht als verteilbar ansehen
@@ -379,9 +384,9 @@ class TestEntscheidung(unittest.TestCase):
             soc = min(100.0, 40 + (stunde - 7) * 20)
             akku = 0.0 if soc >= 100 else min(ueber, 3000)
             netz = ueber - akku                                  # was real eingespeist würde
-            ent, z = la.entscheide(eingabe(T0 + minute * 60, soc=soc, netz=netz, akku=akku, untergang_in_h=(17 - stunde)), LASTEN, z, la.Konfig())
+            ent, z = la.entscheide(eingabe(T0 + minute * 60, soc=soc, netz=netz, akku=akku, untergang_in_h=(17 - stunde)), LASTEN, z, KONFIG())
             # echter Bezug entsteht nur, wenn die Lasten mehr brauchen als Einspeisung plus Akku-Ladeleistung hergeben (sonst lädt der Hybrid weniger)
-            if netz + max(akku, 0.0) - ent["p_virt_w"] < -la.Konfig().import_toleranz_w - 1:
+            if netz + max(akku, 0.0) - ent["p_virt_w"] < -KONFIG().import_toleranz_w - 1:
                 bezug_durch_lasten += 1
         self.assertEqual(bezug_durch_lasten, 0)
 
@@ -513,7 +518,7 @@ class TestSchattenLauf(unittest.TestCase):
         self.assertEqual(la.status_lesen(self.daten, 1e12)["entscheidung"]["zustand"], "keine_daten")
 
     def test_veraltet(self):
-        la.schreibe_status(self.daten, {"t": time_alt()}, la.neuer_zustand(), [], la.Konfig())
+        la.schreibe_status(self.daten, {"t": time_alt()}, la.neuer_zustand(), [], KONFIG())
         self.assertTrue(la.status_lesen(self.daten)["veraltet"])
 
 
@@ -547,7 +552,7 @@ class TestGuiAutomatik(unittest.TestCase):
         self.assertIsNone(self.holen("/api/lasten/automatik"))
         self.assertIn("automatik", self.holen("/api/lasten"))
         e = {"t": 1000.0, "zustand": "normal", "ereignisse": [], "hinweise": [], "erklaerung": "Test"}       # weit in der Vergangenheit: gilt als veraltet
-        la.schreibe_status(self.daten, e, la.neuer_zustand(), [], la.Konfig())
+        la.schreibe_status(self.daten, e, la.neuer_zustand(), [], KONFIG())
         s = self.holen("/api/lasten/automatik")
         self.assertEqual(s["entscheidung"]["erklaerung"], "Test")
         self.assertTrue(s["veraltet"])

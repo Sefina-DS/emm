@@ -15,6 +15,7 @@ import re
 import zlib
 
 from emm.kern import fernzugang
+from emm.kern import stammdaten
 
 DATEN = "/mnt/emmdata/data"
 PFAD = DATEN + "/konfig/sicherung.json"
@@ -279,7 +280,10 @@ def _entwickler_pfad():
 
 
 def name_vorschlag():
-    """Name der Anlage aus dem Fernzugang, als Ordnername auf der NAS brauchbar gemacht; "" ohne Fernzugang."""
+    """Name der Anlage als Ordnername: aus den Angaben zur Anlage, sonst aus dem Fernzugang; "" ohne beides."""
+    name = stammdaten.ordnername(stammdaten.lesen(DATEN)["anlage"])
+    if name:
+        return name
     try:
         with open(BEITRITT, encoding="utf-8") as fh:
             name = fernzugang.beitritt_lesen(json.load(fh)["text"])["name"]

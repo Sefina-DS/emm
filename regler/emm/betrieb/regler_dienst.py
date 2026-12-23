@@ -15,12 +15,14 @@ Einstellung: `<Daten>/konfig/regler.json` (`{"an": false}`). Status: `<Daten>/be
 Die Treiber der Hersteller werden von außen übergeben (`bauen_fn`), damit dieses Modul keinen Hersteller kennt (Architekturregel).
 """
 import datetime
+import dataclasses
 import json
 import os
 import signal
 import threading
 import time
 
+from emm.kern import einspeisung
 from emm import version
 from emm.kern import konfig, waechter
 from emm.kern.regler import Regler
@@ -28,6 +30,12 @@ from emm.kern.regler import Regler
 TAKT_S = 5.0
 PAUSE_NACH_FEHLER_S = 30.0
 VORGABE = {"an": False}
+
+
+def _mit_grenze(cfg, daten):
+    """Eine unter „Netzbetreiber“ eingetragene Einspeisegrenze ersetzt die der Regler-Konfiguration."""
+    w = einspeisung.fest_grenze_w(daten)[0]
+    return cfg if w is None else dataclasses.replace(cfg, einspeise_grenze_w=int(w))
 
 
 class ReglerDienstFehler(Exception):
@@ -98,7 +106,7 @@ class Lauf:
 
     def __init__(self, daten, bauen_fn, cfg_fn=None, jetzt=time.time, melder=print):
         self.daten, self.bauen_fn, self.jetzt, self.melder = daten, bauen_fn, jetzt, melder
-        self.cfg_fn = cfg_fn or konfig.standard_konfig
+        self.cfg_fn = cfg_fn or (lambda: _mit_grenze(konfig.standard_konfig(), self.daten))
         self.regler = None
         self.geraete = {}
         self.fehler = None

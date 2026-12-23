@@ -15,6 +15,8 @@ import json
 import os
 import time
 
+from emm.kern import einspeisung
+from emm.kern import netzschalten
 from emm.kern import erzeuger_aus
 from emm.kern import anlage, ladedeckel, netzgrenze, prognose, sonne
 
@@ -30,7 +32,7 @@ class Konfig:
     haltezeit_aus_s: float = 90.0       # So lange muss das Defizit anhalten, bevor eine Stufe abgeschaltet wird
     min_an_s: float = 300.0
     min_aus_s: float = 300.0
-    einspeise_grenze_w: float = 20250.0     # Anlagengrenze am Netzpunkt (angemeldete Leistung)
+    einspeise_grenze_w: float = einspeisung.KEINE_GRENZE_W     # aus konfig/einspeisung.json und der Steuerbox
     spitze_schwelle: float = 0.8            # Ab diesem Anteil der Grenze gilt die Einspeisung als Spitze
     import_toleranz_w: float = 100.0
     ladesicherheit: float = 1.15            # Zuschlag auf die nötige mittlere Ladeleistung (Wolken)
@@ -492,8 +494,10 @@ def baue_eingabe(daten, jetzt_fn=None, live_fn=None, anlage_d=None, t=None, eige
     return e, loads, a
 
 
-def konfig_aus_anlage(a):
+def konfig_aus_anlage(a, daten=None):
     cfg = Konfig()
+    if daten:
+        cfg.einspeise_grenze_w = einspeisung.fest_grenze_w(daten)[0] or einspeisung.KEINE_GRENZE_W
     try:
         cfg.kapazitaet_kwh = float(a["akku"]["kapazitaet_kwh"])
     except (KeyError, TypeError, ValueError):
@@ -534,7 +538,7 @@ def _erzeuger_aus(z, t, e, a, cfg, ereignisse_liste):
 def _netzgrenze(daten, z, e, loads, ent):
     """Haken Netzgrenze (§14a): rechnet und protokolliert nur, was begrenzt würde. Geschaltet wird nichts, die Entscheidung bleibt unverändert."""
     try:
-        erg = netzgrenze.rechne(daten, e, loads, set(z["virt_an"]))
+        erg = netzgrenze.rechne(daten, e, loads, set(z["virt_an"]) | set(netzschalten.gemerkt(daten)))     # ausgeschaltete wollen weiter an
         if erg is not None:
             ent["netzgrenze"] = erg
             netzgrenze.protokolliere(daten, erg, ent["t"], z)
@@ -545,7 +549,7 @@ def _netzgrenze(daten, z, e, loads, ent):
 def schritt(daten, z, ereignisse_liste, letzte_zeile, jetzt_fn=None, live_fn=None, t=None, log_alle_s=60.0, eigen=None, gesperrt=None):
     """Ein Durchlauf: Eingaben sammeln, entscheiden, Status und Protokoll schreiben. Gibt (Zustand, letzte Protokollzeit) zurück."""
     e, loads, a = baue_eingabe(daten, jetzt_fn, live_fn, t=t, eigen=eigen, gesperrt=gesperrt)
-    cfg = konfig_aus_anlage(a)
+    cfg = konfig_aus_anlage(a, daten)
     ent, z = entscheide(e, loads, z, cfg)
     ereignisse_liste.extend(ent["ereignisse"])
     ent["erzeuger_aus"] = _erzeuger_aus(z, ent["t"], e, a, cfg, ereignisse_liste)
@@ -572,7 +576,7 @@ def main(args):
     tageszaehler_laden(a.daten, z)
     if a.einmal:
         e, loads, an = baue_eingabe(a.daten)
-        ent, z = entscheide(e, loads, z, konfig_aus_anlage(an))
+        ent, z = entscheide(e, loads, z, konfig_aus_anlage(an, a.daten))
         print(json.dumps(ent, ensure_ascii=False, indent=1))
         return 0
     print("Lastautomatik im Schattenbetrieb (schaltet nichts), Takt %.0f s" % a.takt, flush=True)

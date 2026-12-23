@@ -17,6 +17,7 @@ import json
 import os
 import time
 
+from emm.kern import netzschalten
 from emm.kern import lastautomatik, lasten
 
 KONFIG_DATEI = "lasttreiber.json"
@@ -202,7 +203,13 @@ def durchlauf(daten, z, ereignisse, letzte, zt, liste, live_fn=None, jetzt_fn=No
         live = live_fn(daten)
     except Exception:
         live = []
-    aktionen = anwenden(daten, list(z["virt_an"]), live, zt, t, cfg=cfg, schalten=schalten) if live or zt["eigen"] else []
+    sperre = set()
+    try:                                                    # Netzbegrenzung geht vor (eigener Schalter, unabhängig vom Betrieb der Automatik)
+        sperre = netzschalten.anwenden(daten, (lastautomatik.status_lesen(daten) or {}).get("entscheidung"), live, t,
+                                       eigen=set(zt["eigen"]), wunsch=set(z["virt_an"]) if cfg["aktiv"] else set(), schalten=schalten)
+    except Exception as ex:
+        print("Fehler beim Umsetzen der Netzbegrenzung:", ex, flush=True)
+    aktionen = anwenden(daten, [k for k in z["virt_an"] if k not in sperre], live, zt, t, cfg=cfg, schalten=schalten) if live or zt["eigen"] else []
     status_ergaenzen(daten, cfg, zt, aktionen, liste)
     return z, letzte, aktionen
 

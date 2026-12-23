@@ -4,6 +4,7 @@
   python -m emm regler   Dienst `emm-regler`: der aktive Regler, nur aus oder an (Einstellung konfig/regler.json, Vorgabe aus), schreibt nur über Kommunikatoren
   python -m emm lastautomatik   Lastautomatik im Schattenbetrieb (rechnet und protokolliert, schaltet NICHTS), schreibt bericht/last_schatten_*.jsonl
   python -m emm lasttreiber   Lastautomatik mit Treiber: wie lastautomatik, schaltet aber die freigegebenen Lasten, wenn in konfig/lasttreiber.json aktiv=true steht (Standard: aus)
+  python -m emm eebus     EEBUS-Dienst (nimmt Vorgaben des Netzbetreibers an; aus, bis man den Empfang einschaltet)
   python -m emm prognose   PV-Prognose je Eingang aus der Wetterprognose (Open-Meteo), zeichnet auf und gleicht mit dem Ertrag ab (--einmal: ein Abruf)
   python -m emm schreiblimit [zeige|anlegen]   zeigt die erlaubten Schreibregister je Wechselrichter mit Zählerständen (konfig/schreiblimit_*.json)
   python -m emm kommunikator --konfig DATEI [--probe]   Kommunikator: ein Dienst je Verbindung, mehrere Geräte, nur Lesen (Plan: PLAN_KOMMUNIKATOR.md)
@@ -101,6 +102,9 @@ def main(argv):
     if len(argv) > 1 and argv[1] == "lastautomatik":
         from emm.kern import lastautomatik
         return lastautomatik.main(argv[2:])
+    if len(argv) > 1 and argv[1] == "eebus":
+        from emm.betrieb import eebus_start
+        return eebus_start.main(argv[2:])
     if len(argv) > 1 and argv[1] == "lasttreiber":
         _lastschalter("lastautomatik")
         from emm.kern import lasttreiber

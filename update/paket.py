@@ -72,7 +72,7 @@ def baue(export, ziel):
             ti.mtime, ti.uid, ti.gid, ti.uname, ti.gname, ti.mode = FESTE_ZEIT, 0, 0, "root", "root", 0o644
             if pfad is not None and os.access(pfad, os.X_OK) and not sys.platform.startswith("win"):
                 ti.mode = 0o755
-            if name.endswith(".sh") or name.endswith("emm_update.py"):
+            if name.endswith(".sh") or name.endswith("emm_update.py") or name.startswith("regler/emm/bin/emm-"):
                 ti.mode = 0o755
             if daten is None:
                 ti.size = os.path.getsize(pfad)
