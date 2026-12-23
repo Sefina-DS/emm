@@ -2,6 +2,8 @@
 
 EMM ist ein Energiemanagement für Photovoltaik-Anlagen mit oder ohne Speicher. Es läuft auf einem Raspberry Pi oder einem anderen Linux-Rechner in deinem Heimnetz, liest Wechselrichter, Zähler und Shelly-Geräte aus und zeigt alles in einer Weboberfläche. Auf Wunsch schaltet es Verbraucher wie einen Heizstab oder eine Poolpumpe, wenn die Sonne mehr liefert, als das Haus braucht. Die Daten bleiben bei dir.
 
+**Frei für alle.** EMM ist Open Source: Du darfst es kostenlos nutzen, verändern und weitergeben, auch gewerblich. Die Bedingungen stehen in der [Apache License 2.0](LICENSE).
+
 **Stand: Vorabversion (Beta), ohne Gewähr.** EMM liest vor allem. Schalten und Begrenzen passiert nur, wenn du es ausdrücklich freigibst.
 
 ![Übersicht mit Stromfluss und Tageswerten](bilder/uebersicht.png)
@@ -44,15 +46,29 @@ EMM liest Growatt-Wechselrichter über einen WLAN-Stick mit der freien Firmware 
 - Ist der Stick eingerichtet, findet ihn die Gerätesuche von EMM im Heimnetz. Gib ihm im Router eine feste Adresse.
 - **Leistung begrenzen** geht nur, wenn du es beim Gerät freigibst. Jede Begrenzung hat eine Dauer, danach gilt wieder 100 %.
 
-## §14a EnWG und EEBUS (in Arbeit)
+## Akku laden und entladen (SolaX Hybrid, in Arbeit)
 
-Netzbetreiber dürfen steuerbare Verbraucher wie Wallbox oder Wärmepumpe bei Engpässen begrenzen. EMM bereitet das vor:
+**Noch in keiner veröffentlichten Version.** Woran wir arbeiten:
 
-- Es gibt den Reiter **Netzbetreiber** mit betroffenen Geräten, Priorität und Nachweis.
-- EMM **rechnet nur mit, geschaltet wird noch nichts**.
-- Die Kopplung mit einer Steuerbox über **EEBUS** ist gegen eine simulierte Steuerbox entwickelt, mit einer echten noch nicht geprüft. Der EEBUS-Dienst gehört noch nicht zur Installation.
+- EMM kann den Akku eines SolaX-Hybrid **gezielt laden, entladen oder anhalten**, mit vorgegebener Leistung. An einem X3-Hybrid G4 mit 8 kW haben wir das über RS485 gemessen: Laden und Entladen bis 8 kW, Halten bei 0 W.
+- Die Vorgabe gilt nur kurz. Bleiben die Befehle aus, arbeitet der Wechselrichter nach etwa 20 Sekunden wieder wie eingestellt.
+- Die Leistung bleibt innerhalb dessen, was Wechselrichter, Batteriesystem und gerade anliegende PV-Leistung zulassen.
+- **Akkupuffer:** Ist mittags mehr Sonne zu erwarten, als Haus, Einspeisegrenze und Akku aufnehmen, soll vorher Platz geschaffen werden. Entladen nur, wenn du es erlaubst, und nie unter den Ladestand, den du einstellst (Vorschlag 30 %). Zurzeit wird das nur gerechnet, nichts gesendet.
 
-Verlass dich dafür noch nicht auf EMM.
+Beim Entladen kann Akkustrom ins Netz fließen. Kläre vorher, ob dein Anschluss und deine Verträge das zulassen.
+
+## Netzbetreiber: §14a EnWG, Einspeisegrenze und EEBUS
+
+Netzbetreiber dürfen steuerbare Verbraucher wie Wallbox oder Wärmepumpe bei Engpässen begrenzen. Dafür gibt es in EMM den Reiter **Netzbetreiber**:
+
+- **Geräte und Priorität:** Du trägst ein, was betroffen ist und was zuerst zurücktreten soll.
+- **Schalten:** Ab Werk rechnet EMM nur mit. Setzt du den Haken, schaltet es verknüpfte Ein/Aus-Geräte bei einer Begrenzung wirklich aus. Stufen oder eine Leistungsvorgabe kann es noch nicht.
+- **Probe:** Du kannst eine Begrenzung für einige Minuten selbst auslösen und sehen, ob die richtigen Geräte reagieren.
+- **Einspeisegrenze (§ 9 EEG):** Du trägst ein, wie viel du einspeisen darfst. EMM drosselt damit noch nichts.
+- **Nachweis:** Vorgaben und Störungen werden mitgeschrieben, als PDF herunterladbar.
+- **EEBUS:** Der Dienst für die Steuerbox des Messstellenbetreibers wird mitinstalliert, der Empfang ist ab Werk aus. Er ist bisher **nur gegen eine simulierte Steuerbox geprüft** und nicht zertifiziert.
+
+Verlass dich dafür noch nicht auf EMM. Ob es deine Pflichten gegenüber dem Netzbetreiber erfüllt, ist nicht geprüft.
 
 ![Reiter Netzbetreiber](bilder/netzbetreiber.png)
 
