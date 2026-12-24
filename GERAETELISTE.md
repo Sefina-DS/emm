@@ -1,0 +1,69 @@
+# Unterstützte Geräte
+
+Stand: 24.12.2026
+
+**Zeichen:** **ja** = am echten Gerät geprüft · *ungeprüft* = gebaut, aber nicht am Gerät nachgewiesen · – = geht in EMM nicht
+
+Ein Gerät steht in mehreren Zeilen, wenn sich Lesen oder Schreiben je nach Weg unterscheidet.
+
+## Wechselrichter
+
+| Gerät | Weg | Lesen | Schreiben |
+|---|---|---|---|
+| SolaX X3-Hybrid G4 (8 kW, mit Akku) | USB-RS485 (Kabel) | **ja** | **ja:** Leistung vorgeben, Uhr stellen · Akku laden, entladen, halten: am Gerät gemessen, im Betrieb noch nicht genutzt |
+| | WLAN-Dongle (Modbus TCP) | **ja** | Leistung vorgeben am Gerät geprüft, **in EMM noch nicht eingebaut** |
+| SolaX X3 PRO (15 kW) | USB-RS485 (Kabel) | **ja** | **ja:** Leistung begrenzen, Uhr stellen, Schutz bei Ausfall |
+| | WLAN-Dongle (Modbus TCP) | **ja** | Leistung begrenzen am Gerät geprüft, **in EMM noch nicht eingebaut** |
+| SolaX X3-MIC G2 (5 kW) | USB-RS485 (Kabel, 9600 Baud) | **ja** | **ja:** Leistung begrenzen, Uhr stellen |
+| | WLAN-Dongle (Modbus TCP) | **ja** | Leistung begrenzen am Gerät geprüft, **in EMM noch nicht eingebaut** |
+| Growatt mit WLAN-Stick ([OpenInverterGateway](https://github.com/OpenInverterGateway/OpenInverterGateway), geprüft mit ShineWiFi-X) | WLAN (HTTP) | **ja** | **ja:** Leistung 0 bis 100 % begrenzen, von Hand mit Dauer |
+| Hoymiles (geprüft: HMS-800-2T) | OpenDTU über WLAN (HTTP) | **ja** | – (noch nicht gebaut) |
+| Victron und andere PV-Wechselrichter hinter einem GX | Victron GX (Modbus TCP) | **ja** | – |
+| Jeder Wechselrichter, nur seine Leistung | Shelly oder Carlo Gavazzi EM24 als Zähler davor | **ja** | – |
+
+Hinweise zum Schreiben bei SolaX:
+
+- Hybrid und PRO fallen von selbst zurück, wenn kein neuer Befehl kommt. Der **MIC bleibt begrenzt**, bis er wieder freigegeben wird.
+- **Schutz bei Ausfall** (ab Werk aus): Beim PRO geprüft, er geht ohne Abfrage auf Störung und erholt sich selbst. Beim MIC schaltet er ab, blieb im Versuch nach einer Begrenzung aber stehen. Beim Hybrid blieb er im Versuch ohne Wirkung. Hängt das Haus am Ersatzstrom-Ausgang (EPS/UPS) eines Wechselrichters, den Schutz dort nicht einschalten.
+
+## Netzzähler
+
+| Gerät | Weg | Lesen |
+|---|---|---|
+| Chint DTSU666 | USB-RS485 | **ja** |
+| Shelly 3EM | WLAN | **ja** |
+| Shelly Pro 3EM | WLAN | *ungeprüft* |
+| Carlo Gavazzi EM24 (Ethernet) | Modbus TCP | **ja** |
+| Zähler hinter einem Victron GX | Modbus TCP | **ja** |
+| Messung eines SolaX-Hybrid (Stromwandler) | USB-RS485 | **ja** |
+
+## Schaltbare Verbraucher
+
+| Gerät | Weg | Lesen | Schalten |
+|---|---|---|---|
+| Shelly 1PM Gen4 | WLAN | **ja** | **ja** |
+| Shelly Plug M Gen3 | WLAN | **ja** | **ja** |
+| Shelly Plug S Gen3 | WLAN | *ungeprüft* | *ungeprüft* |
+| Andere Shelly ab Gen2 mit Schalter **und** Leistungsmessung | WLAN | *ungeprüft* | *ungeprüft* |
+
+Nur zum Messen: Shelly Plus PM Mini und PM Mini Gen3 (*ungeprüft*).
+
+## Akku und Werte über Victron
+
+| Gerät | Weg | Lesen | Schreiben |
+|---|---|---|---|
+| Victron GX (Cerbo, Venus OS): Batterie, Multi, AC-Last, Temperatur | Modbus TCP | **ja** | – |
+
+## Netzbetreiber
+
+| Was | Weg | Stand |
+|---|---|---|
+| Steuerbox nach §14a (EEBUS) | Netzwerk | nur gegen eine simulierte Steuerbox geprüft, nicht zertifiziert |
+
+## Nicht unterstützt
+
+- Shelly ohne Leistungsmessung (zum Beispiel Shelly 1)
+- Shelly der ersten Generation als schaltbarer Verbraucher
+- alle hier nicht genannten Hersteller
+
+Als USB-RS485-Adapter ist der Waveshare „USB TO RS485 (C)“ (isoliert, FT232) geprüft.

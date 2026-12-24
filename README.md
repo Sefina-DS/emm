@@ -23,17 +23,19 @@ EMM ist ein Energiemanagement für Photovoltaik-Anlagen mit oder ohne Speicher. 
 
 ## Unterstützte Geräte
 
+Die vollständige Liste mit allen Anschlusswegen und dem Prüfstand je Gerät steht in der **[Geräteliste](GERAETELISTE.md)**. Hier die Kurzfassung:
+
 | Gerät | Anschluss | Stand |
 |---|---|---|
 | SolaX X3-Hybrid G4, X3-PRO G2, X3-MIC G2 | USB-RS485 (Kabel) | läuft an einer echten Anlage |
-| SolaX-Wechselrichter über WLAN-Dongle | Modbus TCP | nur lesen, neu |
+| SolaX-Wechselrichter über WLAN-Dongle | Modbus TCP | Lesen läuft an einer echten Anlage |
 | Growatt über WLAN-Stick mit [OpenInverterGateway](#growatt-über-den-wlan-stick) | WLAN (HTTP) | läuft an einer echten Anlage, Leistung begrenzbar |
 | Hoymiles und andere über OpenDTU | WLAN (HTTP) | Lesen läuft an einer echten Anlage, Regeln noch nicht geprüft |
 | Shelly-Schalter und -Steckdosen (mit Leistungsmessung) | WLAN | läuft an echten Anlagen |
 | Shelly 3EM und Pro 3EM als Netzzähler | WLAN | läuft an einer echten Anlage |
 | Chint DTSU666 (Netzzähler) | USB-RS485 | läuft an einer echten Anlage |
 | Carlo Gavazzi EM24 (Netzzähler) | Modbus TCP | Lesen getestet |
-| Victron GX (Akku und Werte hinter dem Gateway) | Modbus TCP | Treiber vorhanden, noch wenig erprobt |
+| Victron GX (Akku und Werte hinter dem Gateway) | Modbus TCP | Lesen läuft an einer echten Anlage |
 
 Als USB-RS485-Adapter ist der Waveshare „USB TO RS485 (C)“ (isoliert, FT232) geprüft. Weitere Geräte lassen sich ergänzen, siehe [ENTWICKLUNG.md](ENTWICKLUNG.md).
 
