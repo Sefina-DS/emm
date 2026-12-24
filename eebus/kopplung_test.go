@@ -96,3 +96,30 @@ func TestGeheimnisBleibtUndQR(t *testing.T) {
 		t.Fatal(e, n, err)
 	}
 }
+
+func TestKennungBleibtUndIstJeInstallationAnders(t *testing.T) {
+	daten := t.TempDir()
+	a, b := t.TempDir(), t.TempDir()
+	erste, err := kennung(a, daten)
+	if err != nil || len(erste) != 16 {
+		t.Fatal(erste, err)
+	}
+	if err = os.MkdirAll(filepath.Join(daten, "konfig"), 0o750); err != nil {
+		t.Fatal(err)
+	}
+	if err = os.WriteFile(filepath.Join(daten, "konfig", "stammdaten.json"), []byte(`{"anlage":"Test"}`), 0o640); err != nil {
+		t.Fatal(err)
+	}
+	if wieder, err := kennung(a, daten); err != nil || wieder != erste {
+		t.Fatal("geändert nach neuen Stammdaten", wieder, err)
+	}
+	if andere, err := kennung(b, daten); err != nil || andere == erste {
+		t.Fatal("zweite Installation gleich", andere, err)
+	}
+	if err = os.WriteFile(filepath.Join(a, "kennung"), []byte("kaputt"), 0o640); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = kennung(a, daten); err == nil {
+		t.Fatal("kaputte Kennung angenommen")
+	}
+}

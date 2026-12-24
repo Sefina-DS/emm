@@ -333,7 +333,11 @@ func main() {
 	if err != nil {
 		log.Fatal("spsec: ", err)
 	}
-	c, err := api.NewConfiguration("EMM", "EMM", "emm-eebus", "0",
+	serie, err := kennung(zOrdner, *daten)
+	if err != nil {
+		log.Fatal("kennung: ", err)
+	}
+	c, err := api.NewConfiguration("EMM", "EMM", "emm-eebus", serie,
 		[]shipapi.DeviceCategoryType{shipapi.DeviceCategoryTypeEnergyManagementSystem},
 		model.DeviceTypeTypeEnergyManagementSystem,
 		[]model.EntityTypeType{model.EntityTypeTypeCEM},

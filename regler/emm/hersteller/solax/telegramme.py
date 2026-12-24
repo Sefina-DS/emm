@@ -5,6 +5,7 @@ byte-genau geprüft (Hybrid 26, PRO 58, MIC 245 Rahmen) und an der Anlage mit Go
   Hybrid: Wirkleistungsziel am AC-Anschluss -2000 bis +2000 W (positiv = laden, negativ = abgeben)
   PRO:    Ausgangsleistung -5000 bis 0 W (Betrag) oder genau +30 W (frei)
   MIC:    Begrenzung 0 bis 100 %
+Dazu beim Hybrid die Akkuleistung direkt (0x00A0, siehe unten).
 Es gibt hier absichtlich keine Funktion für andere Register oder Funktionscodes zum Schreiben.
 Der allgemeine Bus (öffnen, lesen, senden) liegt in `emm.transport.rs485`.
 """
@@ -37,6 +38,33 @@ def hybrid_telegramm(adresse, p_watt, an=True):
     if t is not None:
         return _baue(t, adresse, p_watt, an)
     return _hybrid_telegramm_fest(adresse, p_watt, an)
+
+
+# Akkuleistung direkt: VPP-Modus 4 (SolaX-Protokoll V001.00, Abschnitt 3.5.8), nur Hybrid. Am 2026-12-23 an der Anlage mit 500 W laden und entladen getestet.
+# NUR mit FC16: mit FC6 sind 0x00A0 bis 0x00A3 Zählereinstellungen. Die Register des Abschnitts tragen im Protokoll keinen Stern (kein EEPROM).
+AKKU_REGISTER = 0x00A0
+AKKU_LESEN = 0x01A0                 # FC3, erstes Register = aktiver Modus (bleibt nach Ablauf der Wartezeit stehen)
+AKKU_MODUS = 4
+AKKU_MAX_W = 15000                  # Obergrenze des Telegramms; die wirkliche Grenze rechnet `schreibweg.akku_grenzen` je Gerät aus
+AKKU_WARTEZEIT_S = 20               # ohne neuen Befehl endet der Modus von selbst
+AKKU_DANACH = 0xA0                  # danach wieder der eingestellte Arbeitsmodus
+
+
+def _vpp(adresse, regs):
+    nutz = struct.pack(">BBHHB", adresse, 0x10, AKKU_REGISTER, len(regs), 2 * len(regs)) + b"".join(struct.pack(">H", r) for r in regs)
+    return nutz + crc16(nutz).to_bytes(2, "little")
+
+
+def hybrid_akku_telegramm(adresse, akku_w):
+    """`akku_w` wie im Kern: positiv = laden, negativ = entladen. Das Gerät zählt umgekehrt, darum das Vorzeichen."""
+    if not -AKKU_MAX_W <= akku_w <= AKKU_MAX_W:
+        raise ValueError("Hybrid: Akkuleistung %r nicht erlaubt (-%d bis %d W)" % (akku_w, AKKU_MAX_W, AKKU_MAX_W))
+    p = (-akku_w) & 0xFFFFFFFF
+    return _vpp(adresse, [AKKU_MODUS, p & 0xFFFF, p >> 16, AKKU_WARTEZEIT_S, AKKU_DANACH])
+
+
+def hybrid_akku_aus(adresse):
+    return _vpp(adresse, [0])
 
 
 def pro_telegramm(adresse, p_watt, an=True):

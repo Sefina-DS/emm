@@ -108,6 +108,16 @@ a.knopf { background: var(--karte); color: var(--haus); border: 1px solid var(--
     <p class="leise">Der Standort dient für Sonnenstand, Sonnenuntergang und später die Wetterprognose. Er wird auf etwa 1 km gerundet gespeichert. Nach außen geht nichts, solange keine Wetterquelle eingerichtet ist.</p>
     <p id="anlage-meldung" class="leise"></p>
   </section>
+  <section class="karte" aria-label="Akkuregeln">
+    <h2>Akkuregeln</h2>
+    <div class="zeile">
+      <div class="feld"><label for="ar-erlaubt"><input id="ar-erlaubt" type="checkbox"> Akku darf morgens entladen werden</label></div>
+      <div class="feld"><label for="ar-reserve">Nicht tiefer als (Ladestand in %)</label><input id="ar-reserve" type="number" step="1" min="10" max="90"></div>
+      <div><button id="ar-speichern" class="haupt" type="button">Speichern</button></div>
+    </div>
+    <p class="leise">Ab Werk aus. Erlaubt heißt: Kommt mittags voraussichtlich mehr, als Haus, Einspeisegrenze und Akku aufnehmen, darf vorher im Akku Platz geschaffen werden. Zurzeit wird das nur gerechnet, an den Wechselrichter wird nichts gesendet.</p>
+    <p id="ar-meldung" class="leise"></p>
+  </section>
 </div>
 
 <div id="panel-geraete" style="display:none">
@@ -174,6 +184,8 @@ a.knopf { background: var(--karte); color: var(--haus); border: 1px solid var(--
       <label for="st-marktlokation">Marktlokation (MaLo-ID, steht auf der Rechnung)</label><input id="st-marktlokation" type="text" maxlength="80">
       <div class="aktionen"><button type="submit" class="haupt">Speichern</button> <span id="st-meldung" class="leise"></span></div>
     </form>
+    <p>Seriennummer EMM: <strong id="st-serie"></strong><br>SHIP-ID: <strong id="st-shipid"></strong></p>
+    <p class="leise">Vergibt EMM selbst, sie steht auch im QR-Code und im Nachweis für den Netzbetreiber.</p>
   </section>
 </div>
 <div id="panel-darst" style="display:none">
@@ -248,6 +260,10 @@ a.knopf { background: var(--karte); color: var(--haus); border: 1px solid var(--
     #panel-sicherung .ampel.gruen { background: #22c55e; }
     #panel-sicherung .ampel.gelb { background: #eab308; }
     #panel-sicherung .ampel.rot { background: #ef4444; }
+    #r-geraete { width: 100%; border-collapse: collapse; margin: .8em 0; }
+    #r-geraete th, #r-geraete td { text-align: left; padding: .45em .6em .45em 0; border-bottom: 1px solid rgba(128,128,128,.3); vertical-align: top; }
+    .r-ampel { display: inline-block; width: 12px; height: 12px; border-radius: 50%; background: #6b7280; margin-right: .5em; }
+    .r-ampel.gruen { background: #22c55e; } .r-ampel.gelb { background: #eab308; } .r-ampel.rot { background: #ef4444; }
   </style>
   <section class="karte" aria-label="An den Entwickler">
     <details id="s-e"><summary><span class="ampel" id="s-e-ampel"></span><b>An den Entwickler senden</b><span class="leise" id="s-e-kurz"></span></summary>
@@ -294,6 +310,7 @@ a.knopf { background: var(--karte); color: var(--haus); border: 1px solid var(--
     <div class="leise">Der Regler steuert die Wechselrichter (Rollen Hauptregler und Folger, Vorgaben). Er hat nur zwei Betriebsarten: <b>aus</b> (Voreinstellung, es wird nichts gesendet) und <b>an</b> (er darf schreiben, und zwar nur über Kommunikatoren mit Schreibfreigabe). Eine Betriebsart ohne Wirkung zum Probieren gibt es nicht. Beim Ausschalten oder Beenden des Dienstes werden alle Vorgaben freigegeben.</div>
     <p id="r-kopf" style="margin:.6em 0 0"></p>
     <div id="r-fehler" class="fehler-text"></div>
+    <table id="r-geraete"><thead><tr><th>Regeln</th><th>Gerät</th><th>Zustand</th><th>Schutz bei Ausfall</th></tr></thead><tbody></tbody></table>
     <div class="aktionen"><button type="button" id="r-an">Einschalten</button> <button type="button" id="r-aus" class="haupt">Ausschalten</button> <span id="r-meldung" class="leise"></span></div>
   </section>
 </div>
@@ -1008,6 +1025,8 @@ a.knopf { background: var(--karte); color: var(--haus); border: 1px solid var(--
         document.getElementById("breite").value = d.anlage.standort.breite === null ? "" : d.anlage.standort.breite;
         document.getElementById("laenge").value = d.anlage.standort.laenge === null ? "" : d.anlage.standort.laenge;
         document.getElementById("kap").value = d.anlage.akku.kapazitaet_kwh;
+        document.getElementById("ar-erlaubt").checked = d.akkuregeln.entladen_erlaubt;
+        document.getElementById("ar-reserve").value = d.akkuregeln.reserve_soc;
       }
       letzteDaten = d;
     });
@@ -1016,6 +1035,11 @@ a.knopf { background: var(--karte); color: var(--haus); border: 1px solid var(--
     api("/api/einstellungen/anlage", { breite: document.getElementById("breite").value, laenge: document.getElementById("laenge").value, kapazitaet_kwh: document.getElementById("kap").value }).then(function (r) {
       var m = document.getElementById("anlage-meldung"); m.className = r.fehler ? "fehler-text" : "ok-text"; m.textContent = r.fehler || "gespeichert";
       if (!r.fehler) aktualisiereSumme();
+    });
+  };
+  document.getElementById("ar-speichern").onclick = function () {
+    api("/api/einstellungen/akkuregeln", { entladen_erlaubt: document.getElementById("ar-erlaubt").checked, reserve_soc: document.getElementById("ar-reserve").value }).then(function (r) {
+      var m = document.getElementById("ar-meldung"); m.className = r.fehler ? "fehler-text" : "ok-text"; m.textContent = r.fehler || "gespeichert";
     });
   };
   document.getElementById("gf-zu").onclick = function () { document.getElementById("geraetefenster").close(); laden(true); };
@@ -1090,6 +1114,8 @@ a.knopf { background: var(--karte); color: var(--haus); border: 1px solid var(--
     api("/api/stammdaten").then(function (d) {
       if (!d.werte) { document.getElementById("st-meldung").textContent = d.fehler || ""; return; }
       ST.forEach(function (k) { document.getElementById("st-" + k).value = d.werte[k] || (k === "anlage" ? d.vorschlag || "" : ""); });
+      document.getElementById("st-serie").textContent = d.eebus ? d.eebus.seriennummer : "wird beim ersten Einschalten des EEBUS-Empfangs erzeugt";
+      document.getElementById("st-shipid").textContent = d.eebus ? d.eebus.ship_id : "–";
     });
   }
   document.getElementById("reiter-stammdaten").onclick = function () { reiter("stammdaten"); };
@@ -1388,9 +1414,50 @@ a.knopf { background: var(--karte); color: var(--haus); border: 1px solid var(--
       else text += "Dienst: " + st.dienst + (st.zustand ? ", Zustand " + st.zustand : "") + (st.haupt ? ", Hauptregler " + st.haupt : "") + ".";
       kopf.textContent = text;
       document.getElementById("r-fehler").textContent = (st && st.fehler) ? "Letzter Fehler: " + st.fehler : "";
+      rTabelle(d.geraete || []);
       document.getElementById("r-an").disabled = an;
       document.getElementById("r-aus").disabled = !an;
     });
+  }
+  function rTabelle(zeilen) {
+    var tb = document.querySelector("#r-geraete tbody");
+    tb.textContent = "";
+    zeilen.forEach(function (z) {
+      var tr = el("tr"), c1 = el("td"), box = document.createElement("input");
+      box.type = "checkbox"; box.checked = z.gewaehlt; box.disabled = !z.waehlbar;
+      box.setAttribute("aria-label", z.anzeige + " regeln");
+      box.onchange = function () { rWahl(zeilen, z, box); };
+      c1.appendChild(box);
+      var c3 = el("td"), ampel = el("span", undefined, "r-ampel " + z.ampel);
+      ampel.setAttribute("role", "img"); ampel.setAttribute("aria-label", { gruen: "in Ordnung", gelb: "noch nicht aktiv", rot: "Fehler", grau: "nicht geregelt" }[z.ampel]);
+      c3.appendChild(ampel); c3.appendChild(el("span", z.text, z.ampel === "rot" ? "fehler-text" : ""));
+      tr.appendChild(c1); tr.appendChild(el("td", z.anzeige)); tr.appendChild(c3); tr.appendChild(rSchutzZelle(z)); tb.appendChild(tr);
+    });
+  }
+  function rSchutzZelle(z) {
+    var td = el("td"), s = z.schutz || {};
+    if (s.art !== "einstellbar") { td.appendChild(el("span", "–", "leise")); return td; }
+    td.appendChild(el("span", s.an === true ? "an " : s.an === false ? "aus " : "unbekannt "));
+    var k = el("button", s.an === true ? "Ausschalten" : "Einschalten");
+    k.type = "button"; k.disabled = !z.gewaehlt;
+    k.onclick = function () { rSchutz(z, s.an !== true); };
+    td.appendChild(k);
+    if (s.an === null && z.gewaehlt) {
+      var p = el("button", "Prüfen"); p.type = "button"; p.onclick = function () { rSchutz(z, null); }; td.appendChild(p);
+    }
+    return td;
+  }
+  function rSchutz(z, an) {
+    if (an === true && !confirm(z.anzeige + ": Schutz bei Ausfall einschalten? " + ((z.schutz && z.schutz.hinweis) || "") + " Vor einem Ausbau von EMM wieder ausschalten.")) return;
+    if (an === false && !confirm(z.anzeige + ": Schutz ausschalten? Fällt EMM aus, bleibt eine Begrenzung oder die volle Leistung stehen.")) return;
+    rMeldung("fragt das Gerät (bis zu 45 Sekunden) ...");
+    api("/api/regler/schutz", { geraet: z.geraet, an: an, bestaetigt: an !== null }).then(function (r) { rMeldung(r.fehler || r.ergebnis, r.fehler ? "fehler-text" : "leise"); rLaden(); });
+  }
+  function rWahl(zeilen, z, box) {
+    var an = box.checked;
+    if (an && !confirm(z.anzeige + " zum Regeln freigeben? EMM darf dann an dieses Gerät schreiben, sobald der Regler eingeschaltet ist.")) { box.checked = false; return; }
+    var namen = zeilen.filter(function (x) { return x.waehlbar && (x === z ? an : x.gewaehlt); }).map(function (x) { return x.geraet; });
+    api("/api/regler/geraete", { geraete: namen, bestaetigt: true }).then(function (r) { rMeldung(r.fehler || "Gespeichert.", r.fehler ? "fehler-text" : "leise"); rLaden(); });
   }
   function rSchalten(an) {
     if (an && !confirm("Den Regler einschalten? Er darf dann die Wechselrichter steuern und Vorgaben schreiben (nur über Kommunikatoren mit Schreibfreigabe). Ausschalten gibt alle Vorgaben wieder frei.")) return;

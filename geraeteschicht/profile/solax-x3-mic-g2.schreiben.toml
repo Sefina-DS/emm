@@ -24,6 +24,28 @@ art = "eeprom"
 erlaubt = false
 
 [[schreiben.register]]
+adresse = "0x1808"
+name = "Ausfallschutz: abschalten bei Kommunikationsverlust (0/1)"
+art = "eeprom"
+erlaubt = true
+min = 0
+max = 1
+max_pro_tag = 4
+min_abstand_s = 300
+max_gesamt = 100
+
+[[schreiben.register]]
+adresse = "0x1809"
+name = "Ausfallschutz: wieder starten nach Verbindung (0/1)"
+art = "eeprom"
+erlaubt = true
+min = 0
+max = 1
+max_pro_tag = 4
+min_abstand_s = 300
+max_gesamt = 100
+
+[[schreiben.register]]
 adresse = "0x1015"
 name = "Uhrzeit setzen (FC16, 6 Register: Sekunde, Minute, Stunde, Tag, Monat, Jahr; Ortszeit)"
 art = "eeprom"

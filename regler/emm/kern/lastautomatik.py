@@ -18,7 +18,7 @@ import time
 from emm.kern import einspeisung
 from emm.kern import netzschalten
 from emm.kern import erzeuger_aus
-from emm.kern import anlage, ladedeckel, netzgrenze, prognose, sonne
+from emm.kern import akkupuffer, anlage, ladedeckel, netzgrenze, prognose, sonne
 
 STATUS_DATEI = "last_schatten_status.json"
 LOG_PRAEFIX = "last_schatten_"
@@ -39,6 +39,8 @@ class Konfig:
     soc_voll: float = 99.0
     max_alter_s: float = 60.0               # ältere Messwerte gelten als „keine Daten“
     kapazitaet_kwh: float = 22.0
+    akku_entladen_erlaubt: bool = False                          # aus konfig/akkuregeln.json (Freigabe des Betreibers)
+    akku_reserve_soc: int = akkupuffer.RESERVE_STANDARD
     ueberspringen: bool = True              # passt die erste Last nicht, darf eine kleinere weiter hinten zugeschaltet werden
     prog_max_alter_s: float = 8 * 3600.0    # ältere Prognosen werden nicht benutzt
     prog_start_faktor: float = 0.5          # vorsichtiger Faktor, solange es weder Tageswerte noch einen Abgleich gibt (1.12.: gemessen 0,49)
@@ -418,7 +420,7 @@ def entscheide(e, lasten, z, cfg):
     if z["kand"]:
         s.append("%s würde zugeschaltet, wenn der Überschuss noch %d Sekunden anhält." % (namen.get(z["kand"][0], z["kand"][0]),
                                                                                        max(0, round(cfg.haltezeit_ein_s - (t - z["kand"][1])))))
-    deckel = None
+    deckel = puffer = None
     pr_d = e.get("prog")
     if not nacht and pr_d and pr_d.get("p") is not None and soc is not None:
         fk = bilanz["faktor"] if bilanz is not None else (pr_d.get("faktor_hist") if pr_d.get("faktor_hist") is not None else cfg.prog_start_faktor)
@@ -427,7 +429,13 @@ def entscheide(e, lasten, z, cfg):
             deckel = ladedeckel.rechne(pr_d["p"], fk, t, soc, z.get("haus_ema"), untergang, dcfg)
         except Exception as ex:                                   # die Schattenrechnung darf die Lastautomatik nie stören
             deckel = {"gerechnet": False, "grund": "Fehler in der Rechnung: %s" % ex}
-    ent.update({"ladedeckel": deckel, "soc": soc, "fehlt_kwh": round(fehlt_kwh, 2), "rest_h": None if rest_h is None else round(rest_h, 2), "bedarf_w": round(bedarf),
+        try:
+            puffer = akkupuffer.rechne(pr_d["p"], fk, t, soc, z.get("haus_ema"), untergang,
+                                       akkupuffer.Konfig(kapazitaet_kwh=cfg.kapazitaet_kwh, einspeise_grenze_w=cfg.einspeise_grenze_w,
+                                                         entladen_erlaubt=cfg.akku_entladen_erlaubt, reserve_soc=cfg.akku_reserve_soc))
+        except Exception as ex:
+            puffer = {"gerechnet": False, "grund": "Fehler in der Rechnung: %s" % ex}
+    ent.update({"ladedeckel": deckel, "akkupuffer": puffer, "soc": soc, "fehlt_kwh": round(fehlt_kwh, 2), "rest_h": None if rest_h is None else round(rest_h, 2), "bedarf_w": round(bedarf),
                 "netz_w": round(netz), "netz_virt_w": round(netz_virt), "akku_w": round(akku), "p_lasten_real_w": round(p_real),
                 "ueberschuss_w": round(frei), "p_virt_w": round(p_virt), "virt_an": [namen[k] for k in z["virt_an"] if k in namen],
                 "lasten_w": e.get("lasten_w") or {}, "netz_glatt_w": round(netz_glatt), "p_fremd_w": round(p_fremd), "prognose": bilanz, "ausblick": ausblick, "pv_heute_ist_kwh": round(z.get("ist_kwh", 0.0), 2), "pv_heute_soll_kwh": round(z.get("soll_kwh", 0.0), 2),
@@ -498,6 +506,8 @@ def konfig_aus_anlage(a, daten=None):
     cfg = Konfig()
     if daten:
         cfg.einspeise_grenze_w = einspeisung.fest_grenze_w(daten)[0] or einspeisung.KEINE_GRENZE_W
+        regeln = akkupuffer.lade(daten)
+        cfg.akku_entladen_erlaubt, cfg.akku_reserve_soc = regeln["entladen_erlaubt"], regeln["reserve_soc"]
     try:
         cfg.kapazitaet_kwh = float(a["akku"]["kapazitaet_kwh"])
     except (KeyError, TypeError, ValueError):

@@ -49,7 +49,7 @@ class SchreiblimitTests(unittest.TestCase):
         with open(pfad, "w") as f:
             json.dump(d, f)
         neu = s.ergaenze(self.d)
-        self.assertEqual(neu, {"pro": ["0x0000", "0x10000"]})
+        self.assertEqual(neu, {"pro": ["0x008F", "0x0000", "0x10000"]})
         self.assertEqual(s.lade(self.d, "pro")[0x007C]["max_pro_minute"], 7)
         self.assertEqual(s.ergaenze(self.d), {})                  # zweiter Lauf: nichts mehr zu tun
 
@@ -57,7 +57,7 @@ class SchreiblimitTests(unittest.TestCase):
         with self.assertRaises(s.SchreibLimitFehler):
             s.erlaube(self.d, "hybrid", 0x1234, 1, t=T0)
         with self.assertRaises(s.SchreibLimitFehler):
-            s.erlaube(self.d, "hybrid", 0x008F, 1, t=T0)          # RS485-Funktion nur von Hand
+            s.erlaube(self.d, "hybrid", 0x008F, 3, t=T0)          # RS485-Funktion: nur 0 bis 2 (Ausfallschutz)
         with self.assertRaises(s.SchreibLimitFehler):
             s.erlaube(self.d, "pro", 0x0024, 0, t=T0)             # beim PRO nicht in der Liste
 

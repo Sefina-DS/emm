@@ -295,6 +295,9 @@ def erzeugen(daten, anlage, icon=None, jetzt=None, tag=None):
     s.text(links, s.y - 48, "Nachweis Netzbegrenzung (§ 14a EnWG)" + (", %s bis %s" % (tage[0], tage[1]) if tage else ""), 9)
     s.y -= 56
     nummern = [t + ": " + wer[k] for t, k in (("Zählernummer", "zaehlernummer"), ("Marktlokation", "marktlokation")) if wer[k]]
+    eigen = stammdaten.eebus_kennung(daten)
+    if eigen:
+        nummern += ["Seriennummer EMM: " + eigen["seriennummer"], "SHIP-ID: " + eigen["ship_id"]]
     for zeile in [wer["name"], wer["strasse"], wer["ort"]] + nummern:
         if zeile:
             s.text(RAND, s.y - 9, zeile, 10)

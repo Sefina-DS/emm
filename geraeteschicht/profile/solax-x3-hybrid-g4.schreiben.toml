@@ -27,6 +27,13 @@ erlaubt = true
 max_pro_minute = 40
 
 [[schreiben.register]]
+adresse = "0x00A0"
+name = "Akkuleistung direkt (VPP-Modus 4, nur FC16; mit FC6 wäre es eine Zählereinstellung)"
+art = "dauer"
+erlaubt = true
+max_pro_minute = 40
+
+[[schreiben.register]]
 adresse = "0x0025"
 name = "Maximaler Entladestrom (nicht getestet)"
 art = "eeprom"
@@ -79,9 +86,14 @@ erlaubt = false
 
 [[schreiben.register]]
 adresse = "0x008F"
-name = "RS485-Funktion (Modbus oder Hub), nur von Hand"
+name = "Ausfallschutz: RS485-Funktion (0 Modbus, 2 DataHub)"
 art = "eeprom"
-erlaubt = false
+erlaubt = true
+min = 0
+max = 2
+max_pro_tag = 4
+min_abstand_s = 300
+max_gesamt = 100
 
 [[schreiben.register]]
 adresse = "0x0000"

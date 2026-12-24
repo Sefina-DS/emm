@@ -21,6 +21,7 @@ import time
 
 from emm import version
 from emm.kern import adapter
+from emm.kern import akkupuffer
 from emm.kern import erzeuger
 from emm.kern import geraeteregister
 from emm.kern import geraetesuche
@@ -40,6 +41,7 @@ from emm.kern import anmeldung
 from emm.kern import systemstatus
 from emm.betrieb import konsistenz
 from emm.betrieb import lasthinweis
+from emm.betrieb import regler_ampel
 from emm.betrieb import regler_dienst
 from emm.betrieb import watchdog_konfig
 from emm.betrieb import sicherung
@@ -1185,7 +1187,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
                     ek = erzeuger.kandidaten(self.daten)
                 except Exception:
                     ek = []
-                self._senden(200, "application/json", json.dumps({"anlage": a_daten, "suche": anlage.suche_status(self.daten),
+                self._senden(200, "application/json", json.dumps({"anlage": a_daten, "suche": anlage.suche_status(self.daten), "akkuregeln": akkupuffer.lade(self.daten),
                                                                    "zusammenfassung": anlage.zusammenfassung(self.daten), "adapter": adapter_liste, "netzzaehler": nz,
                                                                    "erzeuger_kandidaten": ek, "lasten_suche_laeuft": bool(lasten.suche_status(self.daten).get("laeuft")),
                                                                    "modbus_suche": modbus_suche.suche_status(), "dienste": dienste_abgleich(self.daten)}))
@@ -1199,13 +1201,15 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 self._senden(200, "application/json", json.dumps(dict(aktualisierung.uebersicht(konfig_hinweise=_konfig_hinweise(self.daten)), gesperrt=_aktualisierung_sperre())))
             elif pfad == "/api/stammdaten":
                 d = stammdaten.lesen(self.daten)
-                self._senden(200, "application/json", json.dumps({"werte": d, "vorschlag": "" if d["anlage"] else sicherung_konfig.name_vorschlag()}))
+                self._senden(200, "application/json", json.dumps({"werte": d, "vorschlag": "" if d["anlage"] else sicherung_konfig.name_vorschlag(),
+                                                                "eebus": stammdaten.eebus_kennung(self.daten)}))
             elif pfad == "/api/fernzugang":
                 self._senden(200, "application/json", json.dumps(fernzugang_dienst.status()))
             elif pfad == "/api/lasthinweis":
                 self._senden(200, "application/json", json.dumps({"hinweis": lasthinweis.hinweis(self.daten)}))
             elif pfad == "/api/regler":
-                self._senden(200, "application/json", json.dumps({"einstellung": regler_dienst.lade(self.daten), "status": regler_dienst.status_lesen(self.daten), "jetzt": time.time()}))
+                self._senden(200, "application/json", json.dumps({"einstellung": regler_dienst.lade(self.daten), "status": regler_dienst.status_lesen(self.daten),
+                                                                  "geraete": regler_ampel.zeilen(self.daten), "jetzt": time.time()}))
             elif pfad == "/api/system":
                 self._senden(200, "application/json", json.dumps(dict(systemstatus.lesen(self.daten), speicher_status=speicher_dienst.status())))
             elif pfad == "/api/watchdog":
@@ -1339,6 +1343,12 @@ class Handler(http.server.BaseHTTPRequestHandler):
             elif pfad == "/api/einstellungen/anlage":
                 anlage.anlage_speichern(self.daten, d.get("breite"), d.get("laenge"), d.get("kapazitaet_kwh"))
                 self._senden(200, "application/json", json.dumps({"ok": True}))
+            elif pfad == "/api/einstellungen/akkuregeln":
+                try:
+                    akkupuffer.speichern(self.daten, d.get("entladen_erlaubt"), d.get("reserve_soc"))
+                except ValueError as e:
+                    raise anlage.AnlageFehler(str(e))
+                self._senden(200, "application/json", json.dumps({"ok": True}))
             elif pfad == "/api/einstellungen/wr_suchen":
                 self._senden(200, "application/json", json.dumps({"ok": True, "gestartet": anlage.suche_starten(d.get("netz"), self.daten)}))
             elif pfad == "/api/einstellungen/wr_uebernehmen":
@@ -1398,6 +1408,21 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 else:
                     erg = sicherung.verbindung_testen(sicherung_konfig.lade(), sicherung_konfig.zugang_lesen())
                 self._senden(200, "application/json", json.dumps(erg))
+            elif pfad == "/api/regler/geraete":
+                namen = d.get("geraete")
+                neu = set(namen if isinstance(namen, list) else ()) - set(regler_dienst.lade(self.daten).get("geraete") or ())
+                if neu and d.get("bestaetigt") is not True:
+                    raise anlage.AnlageFehler("Zum Regeln freigeben braucht die ausdrückliche Bestätigung (bestaetigt)")
+                regler_dienst.speichern_wahl(self.daten, namen)
+                self._senden(200, "application/json", json.dumps({"ok": True, "einstellung": regler_dienst.lade(self.daten)}))
+            elif pfad == "/api/regler/schutz":
+                an = d.get("an")
+                if an is not None and (not isinstance(an, bool) or d.get("bestaetigt") is not True):
+                    raise anlage.AnlageFehler("Den Schutz schalten braucht Ja oder Nein und die ausdrückliche Bestätigung (bestaetigt)")
+                geraet = str(d.get("geraet"))
+                if geraet not in {z["geraet"] for z in regler_ampel.zeilen(self.daten) if z["schutz"]["art"] == "einstellbar"}:
+                    raise anlage.AnlageFehler("Für dieses Gerät ist kein Ausfallschutz einzustellen")
+                self._senden(200, "application/json", json.dumps(regler_ampel.schutz_setzen(self.daten, geraet, an)))
             elif pfad == "/api/regler/schalten":
                 an = d.get("an")
                 if an is True and d.get("bestaetigt") is not True:

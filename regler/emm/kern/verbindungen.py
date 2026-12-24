@@ -13,6 +13,7 @@ Der Kern nennt keinen Hersteller: Profil, Takt und Herstellername kommen aus dem
 """
 import glob
 import importlib
+import json
 import os
 import re
 import tomllib
@@ -195,6 +196,27 @@ def vorhandene(ordner=KOMM_ORDNER):
                      "geraete": [str(g.get("name")) for g in d.get("geraet") or [] if isinstance(g, dict)],
                      "schreiben": d.get("schreiben") is True}
     return erg
+
+
+def regler_auswahl(daten):
+    """Die Geräte, die der Besitzer in der Oberfläche zum Regeln angehakt hat (`konfig/regler.json`, Schlüssel `geraete`)."""
+    try:
+        with open(os.path.join(daten, "konfig", "regler.json"), "r", encoding="utf-8") as f:
+            liste = json.load(f).get("geraete")
+    except (OSError, ValueError, AttributeError):
+        liste = None
+    wahl = {x for x in liste if isinstance(x, str)} if isinstance(liste, list) else set()
+    for pfad in glob.glob(os.path.join(daten, "bericht", "offene_vorgabe_*.json")):    # eine liegengebliebene Begrenzung muss noch freigegeben werden können
+        wahl.add(os.path.basename(pfad)[len("offene_vorgabe_"):-len(".json")])
+    return wahl
+
+
+def mit_freigabe(verbindungen, auswahl):
+    """Schreibfreigabe zusätzlich für jede RS485-Verbindung, an der ein ausgewähltes Gerät hängt (Netzwerkverbindungen bleiben ohne)."""
+    for v in verbindungen:
+        if not v.get("host") and any(g.get("name") in auswahl for g in v.get("geraete") or []):
+            v["schreiben"] = True
+    return verbindungen
 
 
 def text_fuer(name, v):

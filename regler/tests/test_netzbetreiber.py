@@ -121,6 +121,22 @@ class Netzbetreiber(unittest.TestCase):
         self.assertIn("/api/stammdaten", gui.NUR_ANGEMELDET)
         self.assertIn("/api/netzbetreiber/nachweis.pdf", gui.NUR_ANGEMELDET)
 
+    def test_seriennummer_in_nachweis(self):
+        d = self.handler.daten
+        self.assertIsNone(stammdaten.eebus_kennung(d))
+        os.makedirs(os.path.join(d, "konfig", "eebus"), exist_ok=True)
+        pfad = os.path.join(d, "konfig", "eebus", "kennung")
+        with open(pfad, "w") as f:
+            f.write("kaputt")
+        self.assertIsNone(stammdaten.eebus_kennung(d))
+        with open(pfad, "w") as f:
+            f.write("0123456789abcdef")
+        self.assertEqual(stammdaten.eebus_kennung(d), {"seriennummer": "0123456789abcdef", "ship_id": "EMM-emm-eebus-0123456789abcdef"})
+        pdf = nachweis_pdf.erzeugen(d, "Testhaus")
+        texte = b"".join(zlib.decompress(t.split(b"\nendstream")[0]) for t in pdf.split(b"stream\n")[1::2])
+        self.assertIn(b"Seriennummer EMM: 0123456789abcdef", texte)
+        self.assertIn(b"SHIP-ID: EMM-emm-eebus-0123456789abcdef", texte)
+
     def test_einspeisegrenze_je_wechselrichter(self):
         d = self.handler.daten
         module = lambda wp: [{"nr": 1, "belegt": True, "module": 1, "modul_wp": wp}]

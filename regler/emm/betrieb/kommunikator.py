@@ -33,6 +33,8 @@ Schreiblimit. Ein Schreibauftrag ohne `frist_s` verfällt nach 30 s (ein liegeng
 Regelung (Art `regel`): die Vorgabe wird einmal gesendet und dann vom Dienst alle `halten_s` (vom Treiber, SolaX 2,5 s) erneuert, zwischen den Leseblöcken, bis
 `ttl_s` (Vorgabe 10 s, höchstens 60 s) ohne neuen Auftrag abgelaufen sind, ein Auftrag `{"frei": true}` kommt oder das Halten dreimal hintereinander scheitert. Beim Ablauf
 und beim Beenden des Dienstes wird die Vorgabe freigegeben (der MIC hat keine Zeitüberwachung und bliebe sonst begrenzt).
+Geräte ohne eigenen Rückfall (`schreibweg.bleibt_begrenzt(art)`) bekommen vor jeder Begrenzung einen Merker `<daten>/bericht/offene_vorgabe_<gerät>.json`. Er bleibt, bis
+eine Freigabe bestätigt ist: Nach Leitungsausfall, Absturz oder Stromausfall gibt der Dienst selbst frei, alle 30 s bis es gelingt (nur mit `schreiben = true`).
 
 Wartung (`wartung = true`, Vorgabe aus): Was ein Gerät regelmäßig selbst braucht (zum Beispiel die Uhr täglich stellen), weiß der Treiber des Herstellers, nicht dieser Dienst:
 `schreibweg.wartung(art)` nennt Aufgaben `{"name", "art", "zeit": "HH:MM", "parameter"}`. Der Dienst führt sie einmal am Tag nach dieser Uhrzeit aus (auch nachgeholt, wenn er zur
@@ -69,11 +71,12 @@ WARTUNG_VERSUCHE = 3
 WARTUNG_ABSTAND_S = 3600.0
 ANTWORT_BEHALTEN_S = 600.0
 ID_MUSTER = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
-PRIORITAET = {"regel": 0, "schalten": 1, "uhr_stellen": 1, "einstellung": 2, "lesen": 3}          # kleiner = früher
-SCHREIBENDE_ARTEN = ("regel", "uhr_stellen", "einstellung", "schalten")
+PRIORITAET = {"regel": 0, "schalten": 1, "uhr_stellen": 1, "einstellung": 2, "schutz": 2, "lesen": 3}          # kleiner = früher
+SCHREIBENDE_ARTEN = ("regel", "uhr_stellen", "einstellung", "schalten", "schutz")
 SCHREIB_FRIST_S = 30.0
 SCHREIB_FRIST_ART_S = {"regel": 5.0, "schalten": 10.0}                        # eine alte Regelvorgabe darf nicht mehr gelten (die Regelung schickt alle paar Sekunden eine neue)
 SCHREIB_FRIST_MAX_S = 120.0
+OFFEN_WIEDERHOLEN_S = 30.0
 HALTE_TTL_S = 10.0                                          # so lange wird eine Regelvorgabe ohne Erneuerung gehalten (der Absender erneuert in der Hälfte der Zeit)
 HALTE_TTL_MAX_S = 60.0
 HALTE_FEHLER_MAX = 3                                        # so viele Fehler in Folge beim Halten, dann wird das Halten aufgegeben (das Gerät fällt selbst zurück)
@@ -233,6 +236,7 @@ class Kommunikator:
         self.auftraege_erledigt = 0
         self.wartezeit_max_s = 0.0
         self.halten = {}                                  # Gerät -> {"parameter", "bis", "naechste", "takt", "fehler"}: Regelvorgaben, die der Dienst selbst erneuert
+        self._offen_naechste = {}                         # Gerät -> frühester nächster Versuch, eine liegengebliebene Begrenzung freizugeben
         self._status_ts = 0.0
         self.name = "kommunikator"
 
@@ -323,6 +327,43 @@ class Kommunikator:
                                   wiederholung=wiederholung)
         return modul.auftrag(art, parameter or {}, k)
 
+    def _offen_pfad(self, g):
+        return os.path.join(self.k.daten, "bericht", "offene_vorgabe_%s.json" % g.name) if self.k.daten else None
+
+    def _braucht_merker(self, g):
+        """Bleibt das Gerät ohne neuen Befehl begrenzt? Das weiß nur der Treiber des Herstellers."""
+        try:
+            modul = importlib.import_module("emm.hersteller.%s.schreibweg" % g.treiber)
+        except ImportError:
+            return False
+        f = getattr(modul, "bleibt_begrenzt", None)
+        return bool(f and f(g.art))
+
+    def _merker(self, g, offen, von="?"):
+        pfad = self._offen_pfad(g)
+        if not pfad:
+            return
+        try:
+            if offen:
+                if not os.path.exists(pfad):
+                    os.makedirs(os.path.dirname(pfad), exist_ok=True)
+                    self._atomar(pfad, {"seit": round(self.jetzt()), "von": von})
+            elif os.path.exists(pfad):
+                os.remove(pfad)
+        except OSError as e:
+            print("Merker für %s nicht schreibbar: %s" % (g.name, e), flush=True)
+
+    def offene_freigeben(self):
+        """Gibt Begrenzungen frei, die niemand mehr hält (Leitung war weg, Dienst abgestürzt, Strom ausgefallen)."""
+        if not self.k.schreiben or self.probe:
+            return
+        for g in self.k.geraete:
+            pfad = self._offen_pfad(g)
+            if not g.treiber or g.name in self.halten or not pfad or not os.path.exists(pfad) or self.jetzt() < self._offen_naechste.get(g.name, 0):
+                continue
+            self._offen_naechste[g.name] = self.jetzt() + OFFEN_WIEDERHOLEN_S
+            self._freigeben({"g": g, "von": "rueckfall"}, "niemand hält die Begrenzung mehr")
+
     def _halten_merken(self, g, a, erg):
         """Nach einem Regelauftrag: Halten einrichten (Treiber meldet `halten_s`) oder beenden."""
         if a.get("art") != "regel":
@@ -346,7 +387,11 @@ class Kommunikator:
         g = h["g"]
         print("Regelvorgabe %s endet (%s), Freigabe" % (g.name, grund), flush=True)
         try:
-            self._treiber_aufruf(g, "regel", {"frei": True}, h.get("von", "?"))
+            erg = self._treiber_aufruf(g, "regel", {"frei": True}, h.get("von", "?"))
+            if erg.get("ok"):
+                self._merker(g, False)
+            else:
+                print("Freigabe %s fehlgeschlagen: %s" % (g.name, erg.get("fehler") or erg.get("ergebnis")), flush=True)
         except Exception as e:
             print("Freigabe %s fehlgeschlagen: %s" % (g.name, e), flush=True)
 
@@ -394,6 +439,9 @@ class Kommunikator:
             importlib.import_module("emm.hersteller.%s.schreibweg" % g.treiber)
         except ImportError as e:
             return {"ok": False, "fehler": "Treiber %s hat keinen Schreibweg (%s)" % (g.treiber, e)}, None
+        p = a.get("parameter") or {}
+        if art == "regel" and "wert" in p and not p.get("frei") and self._braucht_merker(g):
+            self._merker(g, True, a.get("von", "?"))                  # vor dem Senden: ein Absturz danach darf die Begrenzung nicht vergessen
         try:
             erg = self._treiber_aufruf(g, art, a.get("parameter"), a.get("von", "?"))
         except OSError as e:
@@ -401,6 +449,8 @@ class Kommunikator:
         except Exception as e:                                      # Fehler des Treibers sind eine Antwort, kein Absturz des Dienstes
             return {"ok": False, "fehler": "%s: %s" % (type(e).__name__, e)}, None
         self._halten_merken(g, a, erg)
+        if art == "regel" and p.get("frei") and erg.get("ok"):
+            self._merker(g, False)
         if art != "regel" or not erg.get("ok") or not erg.get("halten_s"):          # laufende Regelvorgaben nicht jedes Mal ins Journal
             print("Schreibauftrag %s von %s: %s an %s (%s): ok=%s %s" % (kennung, a.get("von", "?"), art, g.name, g.art, erg.get("ok"), erg.get("ergebnis") or erg.get("fehler") or ""), flush=True)
         return erg, None
@@ -535,6 +585,7 @@ class Kommunikator:
         """Arbeitet alle jetzt offenen Aufträge ab (Priorität, dann Eingang). Wird zwischen zwei Leseblöcken aufgerufen."""
         if self.halten:
             self.halten_schritt()
+        self.offene_freigeben()
         if not self.k.lauf:
             return 0
         n = 0

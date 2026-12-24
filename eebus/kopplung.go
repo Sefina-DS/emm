@@ -3,6 +3,7 @@ package main
 
 import (
 	"crypto/rand"
+	"crypto/sha256"
 	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
@@ -55,6 +56,41 @@ func geheimnis(ordner string) (shipapi.PairingSecret, error) {
 		err = errors.New("spsec hat nicht 16 Byte")
 	}
 	return s, err
+}
+
+// Eigene Kennung der Installation, sie geht als Seriennummer in die SHIP-ID. Einmal aus Zeitpunkt, Stammdaten
+// (Anlagenname, Adresse) und Zufall gebildet und gespeichert: spätere Änderungen lösen keine Kopplung.
+// Aus dem Hash lässt sich nichts zurücklesen; der Zufall verhindert auch das Durchprobieren von Adressen.
+func kennung(ordner, daten string) (string, error) {
+	pfad := filepath.Join(ordner, "kennung")
+	b, err := os.ReadFile(pfad)
+	if err == nil {
+		s := strings.TrimSpace(string(b))
+		if x, e := hex.DecodeString(s); e != nil || len(x) != 8 {
+			return "", errors.New("kennung hat nicht 16 Hex-Zeichen")
+		}
+		return s, nil
+	}
+	if !errors.Is(err, os.ErrNotExist) {
+		return "", err
+	}
+	zufall := make([]byte, 16)
+	if _, err = rand.Read(zufall); err != nil {
+		return "", err
+	}
+	stamm, err := os.ReadFile(filepath.Join(daten, "konfig", "stammdaten.json"))
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
+		return "", err
+	}
+	h := sha256.New()
+	h.Write([]byte(time.Now().Format(time.RFC3339Nano)))
+	h.Write(stamm)
+	h.Write(zufall)
+	s := hex.EncodeToString(h.Sum(nil)[:8])
+	if err = os.WriteFile(pfad+".tmp", []byte(s), 0o640); err != nil {
+		return "", err
+	}
+	return s, os.Rename(pfad+".tmp", pfad)
 }
 
 // Merkt sich angenommene Kopplungsanfragen, damit eine alte nicht wiederholt werden kann.

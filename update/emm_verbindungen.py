@@ -4,7 +4,7 @@
 Läuft im Update-Dienst (root) und gleicht alle `TAKT_S` Sekunden `anlage.json` mit `/etc/emm/kommunikator/*.toml` ab (Regeln und Namen: `emm.kern.verbindungen`):
 wer in der Oberfläche einen RS485-Wechselrichter einrichtet, bekommt eine Konfiguration mit dem festen by-id-Namen des Adapters und einen laufenden Dienst
 `emm-kommunikator@<name>`; wird das Gerät aus der Anlage genommen, verschwindet beides wieder. Es werden nur Dateien mit der Marke von EMM angefasst, von Hand angelegte
-nie. Der Dienst fragt nur ab (`schreiben` bleibt aus), es wird nichts an ein Gerät gesendet.
+nie. Der Dienst fragt nur ab; `schreiben` bekommt er nur, wenn der Besitzer das Gerät unter „Regler“ angehakt oder den Adapter im Schalter eingetragen hat.
 
 Ein Schalter `/etc/emm/verbindungen.json` (`{"aktiv": true}`) legt fest, ob das Abgleichen überhaupt läuft. Er fehlt bei einem Update einer bestehenden Anlage und ist
 dann aus (nichts ändert sich ungefragt); der Installer setzt ihn bei einer frischen Installation auf `true`. Fehler hier dürfen das Aktualisieren nie stören.
@@ -101,6 +101,7 @@ class Verbindungen:
         if a.get("_fehlt"):
             return None
         verb, h1 = v.soll(a, self.adapter_liste(), self.schreiben_adapter())
+        v.mit_freigabe(verb, v.regler_auswahl(self.daten))                    # in der Oberfläche unter „Regler“ angehakte Geräte
         akt, h2 = v.abgleich(verb, v.vorhandene(self.ordner))
         return akt, h1 + h2
 

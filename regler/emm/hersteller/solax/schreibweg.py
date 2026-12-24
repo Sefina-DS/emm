@@ -23,7 +23,15 @@ from emm.transport.rs485 import BusFehler, crc16
 ART_UHR = "uhr_stellen"
 ART_REGEL = "regel"
 ART_EINSTELLUNG = "einstellung"
-ARTEN = (ART_REGEL, ART_EINSTELLUNG, ART_UHR)
+ART_SCHUTZ = "schutz"
+ARTEN = (ART_REGEL, ART_EINSTELLUNG, ART_UHR, ART_SCHUTZ)
+# Ausfallschutz des MIC (MIC-Protokoll V4.0: Schreiben FC6 auf 0x1808/0x1809, Lesen FC3 0x037B/0x037C; DataHub-Handbuch: Abschaltung innerhalb von 10 s).
+SCHUTZ_LESEN = 0x037B
+SCHUTZ_AB, SCHUTZ_WIEDER = 0x1808, 0x1809
+# Hybrid und PRO: RS485-Funktion (Protokoll V1.02, 485CommFunSelect: Schreiben 0x008F, Lesen 0x013E). Im Modus DataHub gingen beide am 2026-11-29 nach etwa 60 s
+# ohne DataHub auf Fehler (0x0043 = 8 DataHubComErr, RunMode 3, AC 0 W). Ob die Abfrage durch EMM als Verbindung zählt, ist noch nicht geprüft.
+FUNKTION_SCHREIBEN, FUNKTION_LESEN = 0x008F, 0x013E
+FUNKTION_MODBUS, FUNKTION_DATAHUB = 0, 2
 # Einstellungen des Hybrid (SolaX-Protokoll G4 V3.29): Schreibadressen (FC6) und Leseadresse zur Kontrolle sind GETRENNT (am 2026-12-16 an der Anlage geprüft).
 EINSTELLUNGEN = {                                               # Name -> (Schreibregister, kleinster, größter Wert, Index in `gelesen_zerlegen`)
     "min_soc": (0x0061, 10, 100, 0),
@@ -269,17 +277,103 @@ def _regel_senden(k, rahmen, wiederholt):
             k.schlaf(0.3)
 
 
+def _lesen(k, fc, start, anzahl):
+    try:
+        return k.bus.lesen(k.adresse, fc, start, anzahl)
+    except BusFehler:
+        return None
+
+
+def _akku_beenden(k):
+    """Schaltet die Akkuvorgabe ab, wenn das Gerät sie als Modus führt. Gibt None oder den Fehlertext zurück. Antwortet es nicht oder kennt es das
+    Register nicht, wird nichts gesendet: ohne neuen Befehl endet der Modus nach `AKKU_WARTEZEIT_S` von selbst."""
+    r = _lesen(k, 3, telegramme.AKKU_LESEN, 1)
+    if not r or r[0] != telegramme.AKKU_MODUS:
+        return None
+    try:
+        schreiblimit.erlaube(k.daten, "hybrid", telegramme.AKKU_REGISTER, None, quelle="kommunikator:" + str(k.von))
+    except Exception as ex:
+        return "Schreiblimit: %s" % ex
+    return _regel_senden(k, telegramme.hybrid_akku_aus(k.adresse), False)
+
+
+def akku_grenzen(k, block=None):
+    """(Laden, Entladen) in Watt, wie es Gerät und Batterie gerade zulassen, oder None, wenn ein Wert fehlt. Kleinster Wert aus der Nennleistung des
+    Wechselrichters (FC3 0x00BA) und Batteriespannung mal Strom, wobei der Strom der kleinere aus dem BMS (FC4 0x0024/0x0025) und der Einstellung am Gerät
+    (FC3 0x0090/0x0091, geschrieben über 0x0024/0x0025) ist; alle Ströme und die Spannung in Zehnteln. Beim Entladen wird zusätzlich die PV-Leistung (FC4
+    0x000A/0x000B) von der Nennleistung abgezogen: Akku und PV gehen über denselben Wechselrichter. Geschrieben wird hier nichts."""
+    nenn = _lesen(k, 3, 0x00BA, 1)
+    block = block or _lesen(k, 4, 0x0014, 9)
+    bms, eingestellt = _lesen(k, 4, 0x0024, 2), _lesen(k, 3, 0x0090, 2)
+    pv = _lesen(k, 4, 0x000A, 2)
+    if not (nenn and block and bms and eingestellt and pv) or not nenn[0] or not block[0]:
+        return None
+    laden, entladen = (block[0] * min(bms[i], eingestellt[i]) // 100 for i in (0, 1))
+    return min(nenn[0], laden), max(0, min(nenn[0] - sum(pv), entladen))
+
+
+def _akku(parameter, k):
+    """Akkuleistung direkt halten (`akku_w`: positiv = laden, negativ = entladen), unabhängig von der PV. Nur Hybrid. Mehr als `akku_grenzen` wird auf die Grenze
+    gekürzt (bei jeder Erneuerung neu gerechnet, das BMS nimmt den Strom bei vollem oder kaltem Akku zurück). Beim Entladen gilt als Untergrenze
+    der höhere Wert aus dem am Gerät eingestellten Min SOC und `soc_min`; geprüft wird bei jeder Erneuerung."""
+    def nein(text):
+        return {"ok": False, "fehler": text, "ergebnis": text}
+
+    w, grenze = parameter.get("akku_w"), parameter.get("soc_min", 0)
+    if k.art != "hybrid":
+        return nein("akku_w gibt es nur für den Hybrid (Gerät ist %s)" % k.art)
+    if "wert" in parameter:
+        return nein("entweder wert oder akku_w, nicht beides")
+    if isinstance(w, bool) or not isinstance(w, int) or isinstance(grenze, bool) or not isinstance(grenze, int) or not 0 <= grenze <= 100:
+        return nein("akku_w muss eine ganze Zahl sein, soc_min eine von 0 bis 100")
+    wiederholt = bool(getattr(k, "wiederholung", False))
+    if not wiederholt:                                                  # die Protokollfassung ändert sich nicht während des Haltens
+        fassung = _lesen(k, 3, 0x0082, 1)
+        if not fassung or fassung[0] < 100:
+            return nein("Protokollfassung %s, die Akkuvorgabe braucht 100 oder höher" % (fassung[0] if fassung else "nicht lesbar"))
+    soll, block = w, None
+    if w < 0:
+        block, eingestellt = _lesen(k, 4, 0x0014, 9), _lesen(k, 3, EINSTELLUNG_LESEN, 2)
+        if not block or not eingestellt:
+            return nein("Ladestand oder Min SOC nicht lesbar, es wird nicht entladen")
+        unten = max(grenze, einstellung_gelesen(eingestellt)[0])
+        if block[8] <= unten:
+            return nein("Ladestand %d %% ist an der Untergrenze %d %%, es wird nicht entladen" % (block[8], unten))
+    if w:
+        grenzen = akku_grenzen(k, block)
+        if grenzen is None:
+            return nein("Lade- und Entladegrenze nicht lesbar, es wird nichts gesendet")
+        soll = min(w, grenzen[0]) if w > 0 else max(w, -grenzen[1])
+    rahmen = telegramme.hybrid_akku_telegramm(k.adresse, soll)
+    try:
+        schreiblimit.erlaube(k.daten, "hybrid", telegramme.AKKU_REGISTER, None, quelle="kommunikator:" + str(k.von))
+    except Exception as ex:
+        return nein("Schreiblimit: %s" % ex)
+    fehler = _regel_senden(k, rahmen, wiederholt)
+    if fehler:
+        return nein(fehler)
+    text = "Akku %s %d W" % ("entladen" if w < 0 else "laden", abs(soll))
+    if soll != w:
+        text += " (begrenzt, gewünscht %d W)" % abs(w)
+    return {"ok": True, "ergebnis": text, "wert": soll, "halten_s": HALTEN_S}
+
+
 def regel(parameter, k):
-    """Regelvorgabe. Parameter: `wert` (W, beim MIC %) oder `frei` (true), `ttl_s` (wertet der Kommunikator aus). Gibt `halten_s` zurück, wenn die Vorgabe zu erneuern ist.
+    """Regelvorgabe. Parameter: `wert` (W, beim MIC %), `akku_w` (nur Hybrid, siehe `_akku`) oder `frei` (true), `ttl_s` (wertet der Kommunikator aus). Gibt `halten_s` zurück, wenn die Vorgabe zu erneuern ist.
     `k.wiederholung` ist wahr, wenn der Kommunikator selbst erneuert (ein Versuch, keine Wartezeit). Freigeben sendet dreimal wie `Rs485Geraet.freigeben`."""
     if k.art not in REGEL_REGISTER:
         return {"ok": False, "fehler": "unbekannte Geräteart %r" % (k.art,)}
+    if "akku_w" in parameter and not parameter.get("frei"):
+        return _akku(parameter, k)
     try:
         rahmen, wert = _regel_rahmen(k.art, k.adresse, parameter)
     except (ValueError, TypeError) as e:
         return {"ok": False, "fehler": str(e)}
     wiederholt = bool(getattr(k, "wiederholung", False))
     anzahl = 1 if wert is not None or wiederholt else 3
+    akku_fehler = None
+    if k.art == "hybrid" and not wiederholt:                            # frei oder neue Vorgabe am AC-Anschluss: eine Akkuvorgabe zuerst beenden
+        akku_fehler = _akku_beenden(k)
     for i in range(anzahl):
         try:
             schreiblimit.erlaube(k.daten, k.art, REGEL_REGISTER[k.art], None, quelle="kommunikator:" + str(k.von))
@@ -290,6 +384,8 @@ def regel(parameter, k):
             return {"ok": False, "fehler": fehler, "ergebnis": fehler}
         if i + 1 < anzahl:
             k.schlaf(0.3)
+    if akku_fehler:
+        return {"ok": False, "fehler": "Akkuvorgabe nicht beendet: %s" % akku_fehler, "ergebnis": akku_fehler}
     if wert is None:
         return {"ok": True, "ergebnis": "frei"}
     return {"ok": True, "ergebnis": "Vorgabe %s" % (wert,), "wert": wert, "halten_s": HALTEN_S}
@@ -304,6 +400,93 @@ BEOBACHTET_NAMEN = {
     0x0095: "Feed-in: Laden bis (oben) und Min SOC (unten)", 0x0096: "Backup: Laden bis (oben) und Min SOC (unten)",
     0x00A0: "Min ESC SOC (EpsRestartSoc)", 0x00B8: "EPS Min SOC", 0x011E: "Self-Use-Backup an", 0x011F: "Self-Use-Backup SOC",
 }
+
+
+def bleibt_begrenzt(art):
+    """Der MIC hat keine Zeitüberwachung: Eine Begrenzung bleibt, bis 100 % kommt. Hybrid und PRO fallen nach einigen Sekunden selbst zurück."""
+    return art == "mic"
+
+
+def ausfallschutz(art):
+    """Was das Gerät tut, wenn niemand mehr mit ihm spricht: "einstellbar" (lässt sich am Gerät einschalten) oder None."""
+    return "einstellbar" if art in REGEL_REGISTER else None
+
+
+def ausfallschutz_hinweis(art):
+    """Was der Besitzer vor dem Einschalten wissen muss."""
+    if art == "mic":
+        return "Der Wechselrichter schaltet ab, wenn rund 10 Sekunden niemand mit ihm spricht, auch bei einem Neustart von EMM."
+    return ("Die RS485-Schnittstelle wird auf DataHub gestellt. Fehlt die Verbindung rund 60 Sekunden, geht der Wechselrichter auf Fehler und liefert nichts "
+            "mehr, auch nicht ins Haus.")
+
+
+def _schutz_lesen(k):
+    fc_adr_n = (SCHUTZ_LESEN, 2) if k.art == "mic" else (FUNKTION_LESEN, 1)
+    for _ in range(3):
+        r = _lesen(k, 3, *fc_adr_n)
+        if r:
+            return r
+        k.schlaf(0.4)
+    return None
+
+
+def _schutz_schreiben(k, register, wert):
+    """Ein FC6-Befehl; lehnt das Gerät mit einer Ausnahme ab (Schreibsperre), genau einmal entsperren und wiederholen. Gibt None oder den Fehlertext."""
+    von = "kommunikator:" + str(k.von)
+    rahmen = _rahmen(struct.pack(">BBHH", k.adresse, 6, register, wert))
+    try:
+        schreiblimit.erlaube(k.daten, k.art, register, wert, quelle=von)
+        try:
+            k.bus.schreiben_fc6(k.adresse, rahmen)
+        except BusFehler as e:
+            if not e.ausnahme:
+                raise
+            angaben = uhr_angaben(k.art)
+            schreiblimit.erlaube(k.daten, k.art, angaben["limit_entsperr"], angaben["entsperr_wert"], quelle=von + " (Entsperren)")
+            k.bus.schreiben_fc6(k.adresse, entsperr_rahmen(angaben, k.adresse))
+            k.schlaf(0.4)
+            k.bus.schreiben_fc6(k.adresse, rahmen)
+    except (BusFehler, schreiblimit.SchreibLimitFehler) as e:
+        return str(e)
+    return None
+
+
+def schutz(parameter, k):
+    """Ausfallschutz lesen (ohne `an`) oder ein- und ausschalten (`an`: wahr oder falsch). Das Ergebnis nennt den am Gerät GELESENEN Stand (`an`)."""
+    def nein(text):
+        return {"ok": False, "fehler": text, "ergebnis": text}
+
+    if ausfallschutz(k.art) != "einstellbar":
+        return nein("Für dieses Gerät ist kein Ausfallschutz einzustellen")
+    an = parameter.get("an")
+    if an is not None and not isinstance(an, bool):
+        return nein("an muss wahr oder falsch sein")
+    stand = _schutz_lesen(k)
+    if stand is None:
+        return nein("Stand nicht lesbar, es wird nichts gesendet")
+    if an is not None:
+        if k.art == "mic":
+            ziel = [int(an), int(an)]
+            # Einschalten: erst den Wiederanlauf, dann die Abschaltung. Ausschalten: erst die Abschaltung.
+            folge = [(SCHUTZ_WIEDER, 1), (SCHUTZ_AB, 0)] if an else [(SCHUTZ_AB, 0), (SCHUTZ_WIEDER, 1)]
+        else:
+            if stand[0] not in (FUNKTION_MODBUS, FUNKTION_DATAHUB):
+                return nein("Die RS485-Schnittstelle wird für etwas anderes genutzt (Einstellung %d), sie wird nicht geändert" % stand[0])
+            ziel = [FUNKTION_DATAHUB if an else FUNKTION_MODBUS]
+            folge = [(FUNKTION_SCHREIBEN, 0)]
+        for register, index in folge:
+            if stand[index] == ziel[index]:
+                continue
+            fehler = _schutz_schreiben(k, register, ziel[index])
+            if fehler:
+                return nein(fehler)
+            k.schlaf(0.5)
+        stand = _schutz_lesen(k)
+        if stand is None or list(stand) != ziel:
+            return nein("Das Gerät hat die Einstellung nicht übernommen (gelesen: %s)" % (stand,))
+    erg = {"ok": True, "an": stand[0] == (1 if k.art == "mic" else FUNKTION_DATAHUB)}
+    erg["ergebnis"] = "Ausfallschutz %s" % ("an" if erg["an"] else "aus")
+    return erg
 
 
 def beobachten(art):
@@ -329,4 +512,6 @@ def auftrag(art, parameter, k):
         return regel(parameter or {}, k)
     if art == ART_EINSTELLUNG:
         return einstellung(parameter or {}, k)
+    if art == ART_SCHUTZ:
+        return schutz(parameter or {}, k)
     return {"ok": False, "fehler": "unbekannte Art %r für SolaX (bekannt: %s)" % (art, ", ".join(ARTEN))}

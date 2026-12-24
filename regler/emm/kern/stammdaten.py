@@ -42,6 +42,17 @@ def speichern(daten, neu):
     return d
 
 
+def eebus_kennung(daten):
+    """Seriennummer und SHIP-ID dieser Installation, wie im QR-Code; None, solange der EEBUS-Empfang nie an war.
+    Die Datei schreibt der EEBUS-Dienst einmal, eintragen oder ändern lässt sie sich nicht."""
+    try:
+        with open(os.path.join(daten, "konfig", "eebus", "kennung"), "r", encoding="ascii") as f:
+            s = f.read().strip()
+    except (OSError, ValueError):
+        return None
+    return {"seriennummer": s, "ship_id": "EMM-emm-eebus-" + s} if re.fullmatch("[0-9a-f]{16}", s) else None
+
+
 def ordnername(name):
     """Der Name, als Ordnername brauchbar; "" wenn nichts übrig bleibt."""
     return re.sub(r"[^A-Za-z0-9_.-]+", "-", name or "")[:40].strip("-_.")

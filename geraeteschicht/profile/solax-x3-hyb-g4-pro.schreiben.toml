@@ -16,6 +16,17 @@ erlaubt = true
 max_pro_minute = 40
 
 [[schreiben.register]]
+adresse = "0x008F"
+name = "Ausfallschutz: RS485-Funktion (0 Modbus, 2 DataHub)"
+art = "eeprom"
+erlaubt = true
+min = 0
+max = 2
+max_pro_tag = 4
+min_abstand_s = 300
+max_gesamt = 100
+
+[[schreiben.register]]
 adresse = "0x0000"
 name = "Uhrzeit setzen (FC16, 6 Register: Sekunde, Minute, Stunde, Tag, Monat, Jahr; Ortszeit)"
 art = "eeprom"
