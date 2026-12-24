@@ -10,36 +10,42 @@ EMM ist ein Energiemanagement für Photovoltaik-Anlagen mit oder ohne Speicher. 
 
 *Alle Bilder zeigen eine erfundene Beispielanlage.*
 
-## Was EMM kann
+## Was EMM heute kann
 
 - **Übersicht:** Stromfluss zwischen Erzeugung, Haus, Netz, Akku und geschalteten Lasten, dazu die Statistik für Tag, Woche, Monat und Jahr.
 - **Geräte finden:** Ein Knopf sucht im Netz und an den USB-Adaptern. Du entscheidest, was übernommen wird.
 - **Lastautomatik:** schaltet freigegebene Shelly-Verbraucher bei Überschuss. Sie ist anfangs aus und meldet dann nur, was sie tun würde.
+- **Leistung von Hand begrenzen:** Growatt mit WLAN-Stick, für eine gewählte Dauer.
 - **PV-Prognose:** aus der Wetterprognose, getrennt für jede Dachfläche. Nach außen geht nur dein auf zwei Stellen gerundeter Standort.
+- **§14a und Einspeisung:** betroffene Geräte und ihre Reihenfolge eintragen, Ein/Aus-Geräte bei einer Begrenzung abschalten (nur mit Haken), eine Begrenzung zur Probe auslösen, Nachweis als PDF.
 - **Datensicherung** auf ein NAS (Synology) und **Aktualisierung** aus GitHub-Releases, die bei einem Fehler selbst zum alten Stand zurückkehrt.
 - **Fernzugang** über einen verschlüsselten Tunnel, standardmäßig aus.
 
 ![Geräteseite mit Erzeuger und schaltbaren Lasten](bilder/geraete.png)
 
+## Eingebaut, aber noch nicht im Alltag erprobt
+
+- **Regler für SolaX-Wechselrichter:** Ein Hauptgerät regelt, die anderen folgen. Er ist ab Werk aus und schreibt nur an Geräte, die du anhakst. Die einzelnen Befehle sind an den Geräten geprüft, das Zusammenspiel im Betrieb noch nicht.
+- **Einspeisegrenze (§ 9 EEG):** Ist der Regler an, hält er die eingetragene Grenze ein.
+- **Schutz bei Ausfall:** Ein SolaX-Wechselrichter kann abschalten, wenn EMM sich nicht mehr meldet. Was bei welchem Gerät geprüft ist, steht in der [Geräteliste](GERAETELISTE.md).
+- **EEBUS:** Der Dienst für die Steuerbox des Messstellenbetreibers ist ab Werk aus, nur gegen eine simulierte Steuerbox geprüft und nicht zertifiziert.
+
+Verlass dich bei §14a und Einspeisegrenze noch nicht auf EMM. Ob es deine Pflichten gegenüber dem Netzbetreiber erfüllt, ist nicht geprüft.
+
+![Reiter Netzbetreiber](bilder/netzbetreiber.png)
+
+## Noch in Arbeit
+
+- **Akku gezielt laden, entladen oder halten (SolaX Hybrid):** Der Befehl ist eingebaut und an einem X3-Hybrid G4 mit bis zu 8 kW gemessen. Weder Oberfläche noch Automatik benutzen ihn bisher.
+- **Akkupuffer:** vor einem sonnigen Mittag Platz im Akku schaffen. Zurzeit wird nur gerechnet, nichts gesendet. Entladen wird nur mit deiner Erlaubnis, und beim Entladen kann Akkustrom ins Netz fließen: Kläre vorher, ob dein Anschluss und deine Verträge das zulassen.
+- **§14a:** Stufen oder eine Leistungsvorgabe für Geräte, nicht nur Ein/Aus.
+- **Hoymiles über OpenDTU begrenzen.**
+
 ## Unterstützte Geräte
 
-Die vollständige Liste mit allen Anschlusswegen und dem Prüfstand je Gerät steht in der **[Geräteliste](GERAETELISTE.md)**. Hier die Kurzfassung:
+Welche Wechselrichter, Zähler und Verbraucher gehen, über welchen Anschluss und was davon am echten Gerät geprüft ist, steht nur an einer Stelle: in der **[Geräteliste](GERAETELISTE.md)**. Weitere Geräte lassen sich ergänzen, siehe [ENTWICKLUNG.md](ENTWICKLUNG.md).
 
-| Gerät | Anschluss | Stand |
-|---|---|---|
-| SolaX X3-Hybrid G4, X3-PRO G2, X3-MIC G2 | USB-RS485 (Kabel) | läuft an einer echten Anlage |
-| SolaX-Wechselrichter über WLAN-Dongle | Modbus TCP | Lesen läuft an einer echten Anlage |
-| Growatt über WLAN-Stick mit [OpenInverterGateway](#growatt-über-den-wlan-stick) | WLAN (HTTP) | läuft an einer echten Anlage, Leistung begrenzbar |
-| Hoymiles und andere über OpenDTU | WLAN (HTTP) | Lesen läuft an einer echten Anlage, Regeln noch nicht geprüft |
-| Shelly-Schalter und -Steckdosen (mit Leistungsmessung) | WLAN | läuft an echten Anlagen |
-| Shelly 3EM und Pro 3EM als Netzzähler | WLAN | läuft an einer echten Anlage |
-| Chint DTSU666 (Netzzähler) | USB-RS485 | läuft an einer echten Anlage |
-| Carlo Gavazzi EM24 (Netzzähler) | Modbus TCP | Lesen getestet |
-| Victron GX (Akku und Werte hinter dem Gateway) | Modbus TCP | Lesen läuft an einer echten Anlage |
-
-Als USB-RS485-Adapter ist der Waveshare „USB TO RS485 (C)“ (isoliert, FT232) geprüft. Weitere Geräte lassen sich ergänzen, siehe [ENTWICKLUNG.md](ENTWICKLUNG.md).
-
-## Growatt über den WLAN-Stick
+### Growatt über den WLAN-Stick
 
 EMM liest Growatt-Wechselrichter über einen WLAN-Stick mit der freien Firmware **[OpenInverterGateway](https://github.com/OpenInverterGateway/OpenInverterGateway)**. Welche Sticks passen und wie man die Firmware aufspielt, steht auf der Projektseite. Geprüft haben wir EMM mit einem **ShineWiFi-X**.
 
@@ -47,32 +53,6 @@ EMM liest Growatt-Wechselrichter über einen WLAN-Stick mit der freien Firmware 
 - Mit der freien Firmware sendet der Stick nichts mehr an die Hersteller-Cloud.
 - Ist der Stick eingerichtet, findet ihn die Gerätesuche von EMM im Heimnetz. Gib ihm im Router eine feste Adresse.
 - **Leistung begrenzen** geht nur, wenn du es beim Gerät freigibst. Jede Begrenzung hat eine Dauer, danach gilt wieder 100 %.
-
-## Akku laden und entladen (SolaX Hybrid, in Arbeit)
-
-**Noch in keiner veröffentlichten Version.** Woran wir arbeiten:
-
-- EMM kann den Akku eines SolaX-Hybrid **gezielt laden, entladen oder anhalten**, mit vorgegebener Leistung. An einem X3-Hybrid G4 mit 8 kW haben wir das über RS485 gemessen: Laden und Entladen bis 8 kW, Halten bei 0 W.
-- Die Vorgabe gilt nur kurz. Bleiben die Befehle aus, arbeitet der Wechselrichter nach etwa 20 Sekunden wieder wie eingestellt.
-- Die Leistung bleibt innerhalb dessen, was Wechselrichter, Batteriesystem und gerade anliegende PV-Leistung zulassen.
-- **Akkupuffer:** Ist mittags mehr Sonne zu erwarten, als Haus, Einspeisegrenze und Akku aufnehmen, soll vorher Platz geschaffen werden. Entladen nur, wenn du es erlaubst, und nie unter den Ladestand, den du einstellst (Vorschlag 30 %). Zurzeit wird das nur gerechnet, nichts gesendet.
-
-Beim Entladen kann Akkustrom ins Netz fließen. Kläre vorher, ob dein Anschluss und deine Verträge das zulassen.
-
-## Netzbetreiber: §14a EnWG, Einspeisegrenze und EEBUS
-
-Netzbetreiber dürfen steuerbare Verbraucher wie Wallbox oder Wärmepumpe bei Engpässen begrenzen. Dafür gibt es in EMM den Reiter **Netzbetreiber**:
-
-- **Geräte und Priorität:** Du trägst ein, was betroffen ist und was zuerst zurücktreten soll.
-- **Schalten:** Ab Werk rechnet EMM nur mit. Setzt du den Haken, schaltet es verknüpfte Ein/Aus-Geräte bei einer Begrenzung wirklich aus. Stufen oder eine Leistungsvorgabe kann es noch nicht.
-- **Probe:** Du kannst eine Begrenzung für einige Minuten selbst auslösen und sehen, ob die richtigen Geräte reagieren.
-- **Einspeisegrenze (§ 9 EEG):** Du trägst ein, wie viel du einspeisen darfst. EMM drosselt damit noch nichts.
-- **Nachweis:** Vorgaben und Störungen werden mitgeschrieben, als PDF herunterladbar.
-- **EEBUS:** Der Dienst für die Steuerbox des Messstellenbetreibers wird mitinstalliert, der Empfang ist ab Werk aus. Er ist bisher **nur gegen eine simulierte Steuerbox geprüft** und nicht zertifiziert.
-
-Verlass dich dafür noch nicht auf EMM. Ob es deine Pflichten gegenüber dem Netzbetreiber erfüllt, ist nicht geprüft.
-
-![Reiter Netzbetreiber](bilder/netzbetreiber.png)
 
 ## Installation
 
