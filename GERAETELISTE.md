@@ -1,6 +1,6 @@
 # Unterstützte Geräte
 
-Stand: 24.12.2026
+Stand: 25.12.2026
 
 **Zeichen:** **ja** = am echten Gerät geprüft · *ungeprüft* = gebaut, aber nicht am Gerät nachgewiesen · – = geht in EMM nicht
 
@@ -10,19 +10,18 @@ Ein Gerät steht in mehreren Zeilen, wenn sich Lesen oder Schreiben je nach Weg 
 
 | Gerät | Weg | Lesen | Schreiben |
 |---|---|---|---|
-| SolaX X3-Hybrid G4 (8 kW, mit Akku) | USB-RS485 (Kabel) | **ja** | **ja:** Leistung vorgeben, Uhr stellen · Akku laden, entladen, halten: am Gerät gemessen, im Betrieb noch nicht genutzt |
-| | WLAN-Dongle (Modbus TCP) | **ja** | Leistung vorgeben am Gerät geprüft, **in EMM noch nicht eingebaut** |
-| SolaX X3 PRO (15 kW) | USB-RS485 (Kabel) | **ja** | **ja:** Leistung begrenzen, Uhr stellen, Schutz bei Ausfall |
-| | WLAN-Dongle (Modbus TCP) | **ja** | Leistung begrenzen am Gerät geprüft, **in EMM noch nicht eingebaut** |
-| SolaX X3-MIC G2 (5 kW) | USB-RS485 (Kabel, 9600 Baud) | **ja** | **ja:** Leistung begrenzen, Uhr stellen |
-| | WLAN-Dongle (Modbus TCP) | **ja** | Leistung begrenzen am Gerät geprüft, **in EMM noch nicht eingebaut** |
+| SolaX X3-Hybrid G4 (8 kW, mit Akku) | USB-RS485 (Kabel) oder WLAN-Dongle (Modbus TCP) | **ja** | **ja:** Leistung vorgeben, Uhr stellen · Akku laden, entladen, halten: am Gerät gemessen, im Betrieb noch nicht genutzt |
+| SolaX X3 PRO (15 kW) | USB-RS485 oder WLAN-Dongle | **ja** | **ja:** Leistung begrenzen, Uhr stellen, Schutz bei Ausfall (nur Kabel) |
+| SolaX X3-MIC G2 (5 kW) | USB-RS485 (9600 Baud) oder WLAN-Dongle | **ja** | **ja:** Leistung begrenzen, Uhr stellen |
 | Growatt mit WLAN-Stick ([OpenInverterGateway](https://github.com/OpenInverterGateway/OpenInverterGateway), geprüft mit ShineWiFi-X) | WLAN (HTTP) | **ja** | **ja:** Leistung 0 bis 100 % begrenzen, von Hand mit Dauer |
-| Hoymiles (geprüft: HMS-800-2T) | OpenDTU über WLAN (HTTP) | **ja** | – (noch nicht gebaut) |
+| Hoymiles (geprüft: HMS-800-2T) | OpenDTU über WLAN (HTTP) | **ja** | *ungeprüft:* Leistung direkt begrenzen |
+| Hoymiles hinter OpenDTU-OnBattery (geprüft mit 2026.07.23) | EMM als Stromzähler, die DTU regelt selbst | **ja** | **ja:** herunter- und wieder heraufregeln, bisher nur bei kleiner Leistung · DTU sichern und auf diese Fassung aktualisieren |
 | Victron und andere PV-Wechselrichter hinter einem GX | Victron GX (Modbus TCP) | **ja** | – |
 | Jeder Wechselrichter, nur seine Leistung | Shelly oder Carlo Gavazzi EM24 als Zähler davor | **ja** | – |
 
 Hinweise zum Schreiben bei SolaX:
 
+- **Kabel oder Dongle** sind dieselben Befehle. Der Dongle verträgt nur alle paar Sekunden eine Anfrage, die Werte kommen dort seltener (etwa alle 20 bis 30 Sekunden statt alle 10). Am Gerät geprüft ist über den Dongle bisher nur, dass er Befehle zum Vorgeben und Begrenzen der Leistung annimmt; aus EMM heraus ist das Schreiben über den Dongle noch nicht erprobt, Uhr und Akku auch nicht. Der Schutz bei Ausfall geht nur über das Kabel.
 - Hybrid und PRO fallen von selbst zurück, wenn kein neuer Befehl kommt. Der **MIC bleibt begrenzt**, bis er wieder freigegeben wird.
 - **Schutz bei Ausfall** (ab Werk aus): Beim PRO geprüft, er geht ohne Abfrage auf Störung und erholt sich selbst. Beim MIC schaltet er ab, blieb im Versuch nach einer Begrenzung aber stehen. Beim Hybrid blieb er im Versuch ohne Wirkung. Hängt das Haus am Ersatzstrom-Ausgang (EPS/UPS) eines Wechselrichters, den Schutz dort nicht einschalten.
 
@@ -53,6 +52,7 @@ Nur zum Messen: Shelly Plus PM Mini und PM Mini Gen3 (*ungeprüft*).
 | Gerät | Weg | Lesen | Schreiben |
 |---|---|---|---|
 | Victron GX (Cerbo, Venus OS): Batterie, Multi, AC-Last, Temperatur | Modbus TCP | **ja** | – |
+| Victron GX: installierte Kapazität, Zellspannungen und Temperaturen eines LiFePO4-Akkus | MQTT (auf dem GX eingeschaltet) | **ja** | – |
 
 ## Netzbetreiber
 

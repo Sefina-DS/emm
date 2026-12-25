@@ -51,7 +51,7 @@ from emm.kern import stammdaten
 from emm.kern import einspeisung
 from emm.kern import netzschalten
 from emm.kern import netzprobe
-from emm.kern import stoerungen
+from emm.kern import akkuwerte, netzleistung, ports, stoerungen
 from emm.kern import lasttreiber
 from emm.kern import lasten
 from emm.kern import modell
@@ -568,7 +568,7 @@ def _akku_info(daten, m, h_aus):
         a = anlage.lade(daten)
     except Exception:
         a = {}
-    kap = (a.get("akku") or {}).get("kapazitaet_kwh")
+    kap = akkuwerte.kapazitaet_kwh(daten) or (a.get("akku") or {}).get("kapazitaet_kwh")
     sp = next((w for w in a.get("wechselrichter", []) if "speicher" in modell.rollen_von(w.get("art"), w)), None)       # das Gerät mit der Rolle Speicher
     hyb = sp.get("name") if sp else None
     info = {"kapazitaet_kwh": kap, "entlade_min_soc": ENTLADEGRENZE_SOC, "entlade_quelle": "fest", "arbeitsmodus": None, "entlade_stand_s": None,
@@ -608,6 +608,105 @@ def _zugang_pruefen(daten, schluessel):
         raise zugaenge.ZugangFehler("Für dieses Gerät gibt es keine Prüfung")
     ip = (geraeteregister.lade(daten)["geraete"][s].get("fund") or {}).get("adresse")
     return opendtu.zugang_pruefen(ip, z[0], z[1])
+
+
+def _warte_auf_port(port, sekunden=15.0):
+    ende = time.time() + sekunden
+    while time.time() < ende:
+        try:
+            socket.create_connection(("127.0.0.1", port), 1).close()
+            return
+        except OSError:
+            time.sleep(0.5)
+
+
+def _dtu_einrichten(daten, d):
+    """Richtet die DTU des Wechselrichters `schluessel` so ein, dass EMM sie führt (ohne `bestaetigt` nur die Vorschau)."""
+    alle = anlage.lade(daten)["wechselrichter"]
+    wr = next((x for x in alle if x.get("schluessel") == d.get("schluessel") and x.get("art") == "opendtu"), None)
+    dienst = treiberregister.dienst("opendtu-zaehler")
+    if wr is None or dienst is None:
+        raise zugaenge.ZugangFehler("Dieses Gerät hängt an keiner DTU")
+    ip = wr["ip"]
+    z = zugaenge.lesen("http-geraet:%s" % ip, zugaenge.pfad_fuer(daten))
+    if z is None:
+        raise zugaenge.ZugangFehler("Zuerst die Anmeldung an der DTU speichern (bei der DTU unter den Geräten)")
+    if netzleistung.wert(daten) is None:
+        raise zugaenge.ZugangFehler("EMM hat gerade keinen Netzwert: zuerst den Netzzähler einrichten")
+    s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    try:
+        s.connect((ip, 80))                                    # nur um die eigene Adresse zur DTU hin zu erfahren, es wird nichts gesendet
+        eigene = s.getsockname()[0]
+    finally:
+        s.close()
+    daran = [{"serial": str(x["seriennr"]), "name": x.get("name"), "nennleistung_w": x.get("nennleistung_w"), "regelbar": x.get("regelbar") is True}
+             for x in alle if x.get("art") == "opendtu" and x.get("ip") == ip]
+    nummer = netzleistung.nummer_fuer(daten, ip)
+    port, pfad = netzleistung.adresse(nummer)
+    url = "http://%s:%d%s" % (eigene, port, pfad)
+    bestaetigt = d.get("bestaetigt") is True
+    wache = treiberregister.dienst("opendtu-ueberwachung")
+    vorher = netzleistung.fuehrung(daten).get(ip)
+    if bestaetigt and wache is not None:                       # erst vormerken: der Kommunikator öffnet dann den Port, den die DTU gleich testet
+        wache.merke_fuehrung(daten, ip, url, [x["serial"] for x in daran if x["regelbar"]], time.time(), nummer)
+        _warte_auf_port(port)
+    r = dienst.einrichten(ip, z, url, daran, bestaetigt, erlaubt_w=netzleistung.wert(daten)["erlaubt_w"])
+    if wache is not None:
+        if r.get("ok") and (bestaetigt or not r.get("vorschau")):
+            wache.merke_fuehrung(daten, ip, url, r.get("serials") or [], time.time(), nummer)   # ab jetzt überwacht EMM, ob sie wirklich regelt
+        elif bestaetigt:
+            wache.vergiss_fuehrung(daten, ip, vorher)
+    return r
+
+
+_dtu_updates = {}                    # IP -> {"laeuft", "schritt", "ergebnis"}
+_dtu_schloss = threading.Lock()
+
+
+def _dtu_update(daten, d):
+    """Fassung der DTU anzeigen (`aktion` "stand"), nach Bestätigung einspielen ("start") und den Fortschritt melden ("fortschritt")."""
+    wr = next((x for x in anlage.lade(daten)["wechselrichter"] if x.get("schluessel") == d.get("schluessel") and x.get("art") == "opendtu"), None)
+    dienst = treiberregister.dienst("opendtu-firmware")
+    if wr is None or dienst is None:
+        raise zugaenge.ZugangFehler("Dieses Gerät hängt an keiner DTU")
+    ip, aktion = wr["ip"], d.get("aktion")
+    if aktion == "fortschritt":
+        return dict(_dtu_updates.get(ip) or {"laeuft": False, "schritt": "", "ergebnis": None})
+    z = zugaenge.lesen("http-geraet:%s" % ip, zugaenge.pfad_fuer(daten))
+    if z is None:
+        raise zugaenge.ZugangFehler("Zuerst die Anmeldung an der DTU speichern (bei der DTU unter den Geräten)")
+    if aktion != "start":
+        return dienst.stand(ip, z)
+    if d.get("bestaetigt") is not True:
+        raise zugaenge.ZugangFehler("Das Update braucht die ausdrückliche Bestätigung")
+    with _dtu_schloss:
+        if (_dtu_updates.get(ip) or {}).get("laeuft"):
+            raise zugaenge.ZugangFehler("Für diese DTU läuft schon ein Update")
+        st = _dtu_updates[ip] = {"laeuft": True, "schritt": "Start", "ergebnis": None}
+
+    def tun():
+        try:
+            st["ergebnis"] = dienst.aktualisieren(ip, z, os.path.join(daten, zugaenge.UNTERORDNER, "dtu_sicherung"), lambda t: st.update(schritt=t))
+        except Exception as e:                                  # noqa: BLE001 - der Fortschritt darf nicht hängen bleiben
+            st["ergebnis"] = {"ok": False, "fehler": "%s: %s" % (type(e).__name__, e)}
+        finally:
+            st["laeuft"] = False
+    threading.Thread(target=tun, daemon=True).start()
+    return {"ok": True}
+
+
+def _regel_warnung(daten, schluessel):
+    """Beim Erlauben des Begrenzens: Warnungen, bevor geregelt wird (heute: Firmware der Wechselrichter an einer DTU). Leer, wenn es nichts zu sagen gibt."""
+    wr = next((x for x in anlage.lade(daten)["wechselrichter"] if x.get("schluessel") == schluessel and x.get("art") == "opendtu"), None)
+    dienst = treiberregister.dienst("opendtu-zaehler")
+    if wr is None or dienst is None:
+        return ""
+    z = zugaenge.lesen("http-geraet:%s" % wr["ip"], zugaenge.pfad_fuer(daten))
+    if z is None:
+        return "Die Firmware ist noch nicht geprüft: dafür die Anmeldung an der DTU speichern."
+    w = {"serial": str(wr["seriennr"]), "name": wr.get("name"), "nennleistung_w": wr.get("nennleistung_w")}
+    erlaubt = einspeisung.wirksam_w(daten)
+    return " ".join(dienst.pruefen(wr["ip"], [w], z, None if erlaubt >= einspeisung.KEINE_GRENZE_W else erlaubt)[1])
 
 
 def _ladegrenzen(daten, akkus_gx):
@@ -704,7 +803,7 @@ def jetzt(daten):
     h_aus = not online["hybrid"]
     ohne_hybrid = bool(getattr(m, "ohne_hybrid", False))             # Zeitachse nur aus den Zählerwerten: die Anlage hat keinen Hybrid, also auch keine Anzeige dafür
     return {
-        "zeit": time.time(), "fluss": p, "alter_hybrid_s": round(alter), "netzquelle": netzquelle, "akku": dict(_akku_gx_info(_akku_info(daten, m, h_aus), akkus_gx), ladegrenzen=_ladegrenzen(daten, akkus_gx)),
+        "zeit": time.time(), "fluss": p, "alter_hybrid_s": round(alter), "netzquelle": netzquelle, "akku": dict(_akku_gx_info(_akku_info(daten, m, h_aus), akkus_gx), ladegrenzen=_ladegrenzen(daten, akkus_gx), hinweise=akkuwerte.hinweise(daten), details=akkuwerte.details(daten)),
         "geraete": {
             **({} if ohne_hybrid else {"hybrid": {"ok": online["hybrid"], "runmode": None if h_aus else m.runmode, "fehler": None if h_aus else m.fehler, "leistung_w": p["hybrid"],
                                                   "soc": p["soc"], "pv_w": None if h_aus else round(m.pv_w), "akku_w": p["akku"]}}),
@@ -1211,7 +1310,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 self._senden(200, "application/json", json.dumps({"einstellung": regler_dienst.lade(self.daten), "status": regler_dienst.status_lesen(self.daten),
                                                                   "geraete": regler_ampel.zeilen(self.daten), "jetzt": time.time()}))
             elif pfad == "/api/system":
-                self._senden(200, "application/json", json.dumps(dict(systemstatus.lesen(self.daten), speicher_status=speicher_dienst.status())))
+                self._senden(200, "application/json", json.dumps(dict(systemstatus.lesen(self.daten), speicher_status=speicher_dienst.status(), ports=ports.liste(self.daten, self.server.server_address[1], (fernzugang_dienst.status().get("status") or {}).get("wg_port")))))
             elif pfad == "/api/watchdog":
                 self._senden(200, "application/json", json.dumps({"schema": watchdog_konfig.schema_json(), "werte": watchdog_konfig.lade(), "zustand": watchdog_konfig.zustand_lesen(), "jetzt": time.time()}))
             elif pfad == "/api/sicherung":
@@ -1459,11 +1558,15 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 self._senden(200, "application/json", json.dumps({"ok": True}))
             elif pfad == "/api/einstellungen/erzeuger_begrenzen":
                 from emm.betrieb import begrenzen
+                e = regler_dienst.lade(self.daten)
+                if e["an"] and d.get("schluessel") in (e.get("geraete") or ()):            # nie zwei, die dasselbe Gerät steuern
+                    raise anlage.AnlageFehler("Dieses Gerät führt gerade der Regler. Zum Begrenzen von Hand erst dort abwählen.")
                 erg = begrenzen.senden(d.get("schluessel"), d.get("prozent"), d.get("dauer_s"))
                 self._senden(200 if erg.get("ok") else 400, "application/json", json.dumps(erg))
             elif pfad == "/api/einstellungen/erzeuger_einstellen":
                 erzeuger.einstellen(self.daten, d.get("schluessel"), d.get("vorzeichen"), d.get("abschalten"), d.get("regelbar"))
-                self._senden(200, "application/json", json.dumps({"ok": True}))
+                warnung = _regel_warnung(self.daten, d.get("schluessel")) if d.get("regelbar") is True else ""
+                self._senden(200, "application/json", json.dumps({"ok": True, "warnung": warnung}))
             elif pfad == "/api/einstellungen/wr_speichern":
                 anlage.eingaenge_speichern(self.daten, d.get("schluessel"), d.get("name"), d.get("eingaenge"))
                 self._senden(200, "application/json", json.dumps({"ok": True}))
@@ -1504,6 +1607,13 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 self._senden(200, "application/json", json.dumps({"ok": True, "gestartet": geraetesuche.starten(self.daten)}))
             elif pfad == "/api/geraete/suchauswahl":
                 self._senden(200, "application/json", json.dumps({"ok": True, "auswahl": geraetesuche.speichere_auswahl(self.daten, d.get("auswahl"))}))
+            elif pfad == "/api/einstellungen/dtu_einrichten":
+                self._senden(200, "application/json", json.dumps(_dtu_einrichten(self.daten, d)))
+            elif pfad == "/api/einstellungen/dtu_abschaltung":
+                dienst = treiberregister.dienst("opendtu-abschaltung")
+                self._senden(200, "application/json", json.dumps({"text": dienst.text(self.daten, d.get("schluessel")) if dienst else ""}))
+            elif pfad == "/api/einstellungen/dtu_update":
+                self._senden(200, "application/json", json.dumps(_dtu_update(self.daten, d)))
             elif pfad == "/api/geraete/zugang":
                 self._senden(200, "application/json", json.dumps(dict(_zugang_setzen(self.daten, d), ok=True)))
             elif pfad == "/api/geraete/zugang_pruefen":

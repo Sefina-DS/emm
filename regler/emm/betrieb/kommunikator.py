@@ -1,4 +1,4 @@
-"""Kommunikator, Phase 1: ein Dienst je Verbindung, mehrere Geräte an derselben Leitung, NUR LESEN (`PLAN_KOMMUNIKATOR.md`).
+"""Kommunikator: ein Dienst je Verbindung, mehrere Geräte an derselben Leitung (`PLAN_KOMMUNIKATOR.md`).
 
 Der Dienst besitzt die Schnittstelle allein (ein Master je Leitung) und fragt die Geräte der Verbindung nacheinander ab. Welche Blöcke ein Gerät hat, steht in seinem
 Geräteprofil (TOML, nur FC3/FC4); das Modul kennt keinen Hersteller und keine Register. Die Ausgabe ist dieselbe wie beim bisherigen Abfrager (`rs485_poller.py`):
@@ -80,7 +80,8 @@ OFFEN_WIEDERHOLEN_S = 30.0
 HALTE_TTL_S = 10.0                                          # so lange wird eine Regelvorgabe ohne Erneuerung gehalten (der Absender erneuert in der Hälfte der Zeit)
 HALTE_TTL_MAX_S = 60.0
 HALTE_FEHLER_MAX = 3                                        # so viele Fehler in Folge beim Halten, dann wird das Halten aufgegeben (das Gerät fällt selbst zurück)
-TCP_REGISTER = "modbus-tcp-register"                      # dieselben Register wie über RS485, aber über den Netzwerkstick des Geräts (nur Lesen)
+TCP_REGISTER = "modbus-tcp-register"                      # dieselben Register wie über RS485, aber über den Netzwerkstick des Geräts
+NETZ_REGEL_FRIST_S = 10.0                                  # über den Stick liegen Abstände zwischen den Anfragen, eine Regelvorgabe wartet länger
 TRANSPORTE = ("rs485", TCP_REGISTER)
 
 
@@ -139,8 +140,6 @@ def konfig_aus_dict(d):
     if tcp:
         if not d.get("host"):
             raise KonfigFehler("host fehlt")
-        if d.get("schreiben") or d.get("wartung"):
-            raise KonfigFehler("über %s wird nur gelesen (schreiben und wartung sind nicht möglich)" % transport)
     elif not d.get("port"):
         raise KonfigFehler("port fehlt")
     baud = int(d.get("baud", 19200))
@@ -199,9 +198,11 @@ def bus_fuer(k):
     """Der Bus passend zum Transport der Konfiguration."""
     if k.transport == TCP_REGISTER:
         from emm.betrieb import registerbus_tcp
-        bus = registerbus_tcp.Bus(k.port, k.tcp_port, k.anfrage_pause_s)
+        bus = registerbus_tcp.Bus(k.port, k.tcp_port, k.anfrage_pause_s, schreiben=k.schreiben or k.wartung)
         for g in k.geraete:
             bus.planen(g.adresse, g.bloecke, g.langsam)
+        if k.schreiben:
+            bus.starten()                               # beim Regeln darf kein Auftrag hinter den Pausen zum Stick warten
         return bus
     from emm.transport import rs485
     return rs485.Bus(k.port, k.baud)
@@ -606,6 +607,8 @@ class Kommunikator:
             if a is not None and a.get("art") in SCHREIBENDE_ARTEN:
                 try:
                     frist = min(float(frist), SCHREIB_FRIST_MAX_S) if frist is not None else SCHREIB_FRIST_ART_S.get(a.get("art"), SCHREIB_FRIST_S)
+                    if a.get("art") == "regel" and self.k.transport == TCP_REGISTER:
+                        frist = max(frist, NETZ_REGEL_FRIST_S)
                 except (TypeError, ValueError):
                     frist = SCHREIB_FRIST_ART_S.get(a.get("art"), SCHREIB_FRIST_S)
             if a is None:
@@ -702,8 +705,11 @@ def auftrag_senden(lauf, kennung, auftrag, warte_s=5.0, jetzt=time.time, schlaf=
     ende = jetzt() + warte_s
     while jetzt() < ende:
         if os.path.exists(antwort):
-            with open(antwort) as f:
-                return json.load(f)
+            try:
+                with open(antwort) as f:
+                    return json.load(f)
+            except PermissionError:
+                pass                        # Windows: die Datei wird gerade ersetzt, gleich noch einmal
         schlaf(0.02)
     raise TimeoutError("keine Antwort des Kommunikators auf %s" % kennung)
 
@@ -711,7 +717,7 @@ def auftrag_senden(lauf, kennung, auftrag, warte_s=5.0, jetzt=time.time, schlaf=
 def main(argv):
     import argparse
     import signal
-    ap = argparse.ArgumentParser(prog="emm kommunikator", description="Kommunikator: ein Dienst je Verbindung (nur Lesen)")
+    ap = argparse.ArgumentParser(prog="emm kommunikator", description="Kommunikator: ein Dienst je Verbindung")
     ap.add_argument("--konfig", required=True, help="Konfiguration der Verbindung (TOML)")
     ap.add_argument("--out", default=None, help="Ausgabeordner statt `out` der Konfiguration")
     ap.add_argument("--probe", action="store_true", help="Ein Durchlauf je Gerät, Ausgabe auf dem Bildschirm, ohne Datei")
@@ -745,7 +751,7 @@ def main(argv):
     kom.name = name
     signal.signal(signal.SIGTERM, lambda *_: kom.halt.set())
     print("Kommunikator %s: %d Gerät(e) an %s" % (os.path.basename(a.konfig), len(k.geraete),
-                                                  "%s:%d (Modbus TCP, nur Lesen)" % (k.port, k.tcp_port) if k.transport == TCP_REGISTER else "%s mit %d Baud" % (k.port, k.baud)), flush=True)
+                                                  "%s:%d (Modbus TCP, Schreiben %s)" % (k.port, k.tcp_port, "frei" if k.schreiben else "gesperrt") if k.transport == TCP_REGISTER else "%s mit %d Baud" % (k.port, k.baud)), flush=True)
     try:
         kom.lauf()
         if a.probe:

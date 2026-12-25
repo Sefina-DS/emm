@@ -10,6 +10,7 @@ import os
 import time
 import tomllib
 
+from emm.betrieb import folger_erzeuger
 from emm.betrieb import kommunikator as komm
 from emm.betrieb import regler_dienst
 from emm.kern import anlage, konfig, verbindungen
@@ -29,8 +30,14 @@ def _automatik_an(schalter):
         return False
 
 
-def bereit(geraet, ordner=None, basis=None, jetzt=time.time, schalter=None):
+def bereit(geraet, ordner=None, basis=None, jetzt=time.time, schalter=None, daten=None):
     """`(True, "")`, wenn der Regler an `geraet` schreiben kann, sonst `(False, Klartext)`."""
+    if daten is not None:
+        erzeuger = folger_erzeuger.bereit(daten, geraet, ordner, basis, jetzt)
+        if erzeuger is not None:
+            return erzeuger
+    if len(_konfigs(geraet, ordner)) > 1:                   # zum Beispiel Kabel und WLAN-Stick: nie zwei, die an dasselbe Gerät senden
+        return False, "Das Gerät ist über zwei Verbindungen angebunden. Es darf nur eine geben: erst die andere abschalten."
     for pfad in sorted(glob.glob(os.path.join(ordner or KOMM_ORDNER, "*.toml"))):
         try:
             with open(pfad, "rb") as f:
@@ -48,17 +55,30 @@ def bereit(geraet, ordner=None, basis=None, jetzt=time.time, schalter=None):
             with open(os.path.join(lauf, "status.json"), "r", encoding="utf-8") as f:
                 st = json.load(f)
             if jetzt() - float(st["ts"]) > STATUS_MAX_ALTER_S:
-                return False, "Der RS485-Dienst meldet sich nicht mehr."
+                return False, "Der Dienst für dieses Gerät meldet sich nicht mehr."
         except (OSError, ValueError, KeyError, TypeError):
-            return False, "Der RS485-Dienst läuft nicht."
+            return False, "Der Dienst für dieses Gerät läuft nicht."
         if st.get("schreiben_erlaubt") is not True:
-            return False, "Der RS485-Dienst läuft noch ohne Schreibfreigabe (er muss neu starten)."
+            return False, "Der Dienst läuft noch ohne Schreibfreigabe (er muss neu starten)."
         return True, ""
-    return False, "Für dieses Gerät gibt es noch keinen RS485-Dienst."
+    return False, "Für dieses Gerät gibt es noch keinen Dienst."
+
+
+def _konfigs(geraet, ordner=None):
+    """Alle Verbindungen (Dateien), in denen das Gerät steht."""
+    erg = []
+    for pfad in sorted(glob.glob(os.path.join(ordner or KOMM_ORDNER, "*.toml"))):
+        try:
+            with open(pfad, "rb") as f:
+                if any(g.get("name") == geraet for g in tomllib.load(f).get("geraet", [])):
+                    erg.append(pfad)
+        except (OSError, ValueError, AttributeError):
+            continue
+    return erg
 
 
 def _verbindung(geraet, ordner=None, basis=None):
-    """(Laufordner, Treiber, Bauart) des RS485-Dienstes, der das Gerät führt, sonst None."""
+    """(Laufordner, Treiber, Bauart, über das Netz) des Dienstes, der das Gerät führt, sonst None."""
     for pfad in sorted(glob.glob(os.path.join(ordner or KOMM_ORDNER, "*.toml"))):
         try:
             with open(pfad, "rb") as f:
@@ -67,12 +87,29 @@ def _verbindung(geraet, ordner=None, basis=None):
         except (OSError, ValueError, AttributeError):
             continue
         if g:
-            return d.get("lauf") or os.path.join(basis or LAUF_BASIS, os.path.splitext(os.path.basename(pfad))[0]), g.get("treiber"), g.get("art")
+            return d.get("lauf") or os.path.join(basis or LAUF_BASIS, os.path.splitext(os.path.basename(pfad))[0]), g.get("treiber"), g.get("art"), d.get("transport") == komm.TCP_REGISTER
     return None
+
+
+TOTZEIT_NETZ_S = 25.0          # über den Netzwerkstick sind Messwerte bis zu dieser Zeit alt: so lange nach einem Eingriff nicht neu rechnen
+
+
+def totzeit_s(geraet, ordner=None):
+    v = _verbindung(geraet, ordner)
+    return TOTZEIT_NETZ_S if v and v[3] else 0.0
 
 
 def _schutz_pfad(daten, geraet):
     return os.path.join(daten, "bericht", "schutz_%s.json" % geraet)
+
+
+def _schutz_gemerkt(daten, geraet):
+    """Der zuletzt am Gerät gelesene Stand: ist der Schutz eingeschaltet?"""
+    try:
+        with open(_schutz_pfad(daten, geraet), "r", encoding="utf-8") as f:
+            return json.load(f).get("an") is True
+    except (OSError, ValueError, AttributeError):
+        return False
 
 
 def schutz_stand(daten, geraet, ordner=None):
@@ -85,6 +122,8 @@ def schutz_stand(daten, geraet, ordner=None):
             f, h = getattr(modul, "ausfallschutz", None), getattr(modul, "ausfallschutz_hinweis", None)
             art = f(v[2]) if f else None
             hinweis = h(v[2]) if art and h else ""
+            if art and v[3] and not _schutz_gemerkt(daten, geraet):   # über den Netzwerkstick wird die RS485-Buchse nicht angesprochen
+                art, hinweis = None, "Nur mit RS485-Kabel. Über den WLAN-Stick würde der Schutz das Gerät abschalten."
         except ImportError:
             pass
     an = None
@@ -115,44 +154,64 @@ def schutz_setzen(daten, geraet, an=None, ordner=None, senden=None, jetzt=time.t
     return erg
 
 
+def _leitung(w):
+    """Woran das Gerät hängt (Adapter oder Netzadresse), None ohne einen Weg, den ein Kommunikator bedient."""
+    t = anlage.transport_von(w)
+    if not t.get("aktiv", True):
+        return None
+    if t.get("art") == "rs485" and t.get("adapter"):
+        return t["adapter"]
+    if t.get("art") == "modbus-tcp" and t.get("host"):
+        return "tcp-%s-%s" % (t["host"], t.get("port") or 502)
+    return None
+
+
 def wechselrichter(daten):
-    """Die Wechselrichter der Anlage mit dem Namen, unter dem Dienst und Regler sie führen (None: nicht über RS485 angebunden)."""
+    """Die Wechselrichter der Anlage mit dem Namen, unter dem Dienst und Regler sie führen (None: kein Kommunikator bedient sie)."""
+    erzeuger = {w["schluessel"] for w, _ in folger_erzeuger.eintraege(daten)}
     liste = anlage.lade(daten).get("wechselrichter") or []
     gruppen = {}
     for w in liste:
-        t = anlage.transport_von(w)
-        if t.get("art") == "rs485" and t.get("aktiv", True) and t.get("adapter"):
-            gruppen.setdefault(t["adapter"], []).append(w.get("art"))
+        if _leitung(w):
+            gruppen.setdefault(_leitung(w), []).append(w.get("art"))
     erg = []
     for w in liste:
         t = anlage.transport_von(w)
         name = None
-        if t.get("art") == "rs485" and t.get("aktiv", True) and t.get("adapter"):
+        if _leitung(w):
             art = w.get("art")
-            name = art if gruppen[t["adapter"]].count(art) == 1 else "%s%d" % (art, int(t.get("adresse") or 1))
-        erg.append({"geraet": name, "anzeige": w.get("name") or w.get("art") or "Gerät"})
+            name = art if gruppen[_leitung(w)].count(art) == 1 else "%s%d" % (art, int(t.get("adresse") or 1))
+        z = {"geraet": name, "anzeige": w.get("name") or w.get("art") or "Gerät"}
+        if w.get("schluessel") in erzeuger:
+            z.update(geraet=w["schluessel"], erzeuger=True)
+        erg.append(z)
     return erg
 
 
 def zeilen(daten, cfg=None, jetzt=time.time, bereit_fn=None, schutz_fn=None):
     cfg = cfg or konfig.standard_konfig()
-    bereit_fn = bereit_fn or (lambda n: bereit(n, jetzt=jetzt))
+    bereit_fn = bereit_fn or (lambda n: bereit(n, jetzt=jetzt, daten=daten))
     bekannt = {g.name: g for g in cfg.geraete}
     e = regler_dienst.lade(daten)
     st = regler_dienst.status_lesen(daten, jetzt())
     geraete = wechselrichter(daten)
-    stand = {g["geraet"]: bereit_fn(g["geraet"]) for g in geraete if g["geraet"] in bekannt}
+    zusatz = {g["geraet"] for g in geraete if g.get("erzeuger")}
+    stand = {g["geraet"]: bereit_fn(g["geraet"]) for g in geraete if g["geraet"] in bekannt or g["geraet"] in zusatz}
     wahl = e.get("geraete")
     if wahl is None:                                           # noch nie ausgewählt: es gilt, was schon eine Freigabe hat
-        wahl = [n for n, (ok, _) in stand.items() if ok]
-    fuehrt = any(n in bekannt and bekannt[n].kann_hauptregler and stand.get(n, (False, ""))[0] for n in wahl)
+        wahl = [n for n, (ok, _) in stand.items() if ok and n not in zusatz]      # Erzeuger nur auf ausdrückliche Auswahl
+    fuehrt = any(n in bekannt and konfig.kann_auswahl_fuehren(bekannt[n]) and stand.get(n, (False, ""))[0] for n in wahl)
     frisch = jetzt() - regler_dienst.wahl_zeit(daten) < EINRICHTEN_S
     erg = []
     for g in geraete:
         n = g["geraet"]
-        z = {"geraet": n, "anzeige": g["anzeige"], "waehlbar": n in bekannt, "gewaehlt": n in bekannt and n in wahl}
+        waehlbar = n in bekannt or n in zusatz
+        z = {"geraet": n, "anzeige": g["anzeige"], "waehlbar": waehlbar, "gewaehlt": waehlbar and n in wahl}
         z["ampel"], z["text"] = _ampel(z, stand.get(n), e["an"], st, fuehrt, frisch)
-        z["schutz"] = (schutz_fn or (lambda x: schutz_stand(daten, x)))(n) if z["waehlbar"] else {"art": None, "an": None}
+        z["schutz"] = (schutz_fn or (lambda x: schutz_stand(daten, x)))(n) if n in bekannt else {"art": None, "an": None}
+        v = _verbindung(n) if n in bekannt else None
+        if v and v[3] and _schutz_gemerkt(daten, n):            # vom Kabel auf den Stick gewechselt, der Schutz am Gerät steht noch
+            z["ampel"], z["text"] = "rot", "Der Schutz bei Ausfall ist noch eingeschaltet. Über den WLAN-Stick geht das Gerät damit auf Störung: bitte ausschalten."
         if z["ampel"] == "gruen" and z["schutz"]["art"] == "einstellbar" and z["schutz"]["an"] is not True:
             z["ampel"], z["text"] = "gelb", z["text"] + " Der Schutz bei Ausfall ist nicht eingeschaltet."
         erg.append(z)

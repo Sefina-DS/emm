@@ -112,7 +112,12 @@ def main(argv):
     if len(argv) > 1 and argv[1] == "regler":
         from emm.betrieb import regler_dienst
         from emm.hersteller.solax import treiber
-        return regler_dienst.main(argv[2:], lambda cfg, daten: treiber.erzeuge(cfg, modus="auftrag", limit_daten=daten))
+        from emm.betrieb import folger_erzeuger
+
+        def bauen(cfg, daten):
+            eigene = dataclasses.replace(cfg, geraete=tuple(g for g in cfg.geraete if g.art != "erzeuger"))
+            return dict(treiber.erzeuge(eigene, modus="auftrag", limit_daten=daten), **folger_erzeuger.bauen(cfg, daten))
+        return regler_dienst.main(argv[2:], bauen)
     if len(argv) > 1 and argv[1] == "wiedergabe":
         return wiedergabe_cli(argv[2:])
     if len(argv) > 1 and argv[1] == "schreiblimit":

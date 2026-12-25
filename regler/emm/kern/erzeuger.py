@@ -173,7 +173,7 @@ def einstellen(daten, schluessel, vorzeichen=None, abschalten=None, regelbar=Non
             raise anlage.AnlageFehler("Dieses Gerät ist ein reines Messgerät und kann nichts ausschalten")
         w["abschalten"] = bool(abschalten)
     if regelbar is not None:
-        if w.get("art") != "http-stick":
+        if w.get("art") not in ("http-stick", "opendtu"):
             raise anlage.AnlageFehler("Dieses Gerät lässt sich nicht begrenzen")
         w["regelbar"] = regelbar is True
     anlage._speichere(daten, d)

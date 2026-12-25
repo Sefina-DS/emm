@@ -23,7 +23,8 @@ def geraete(quellen):
     erg = []
     for w in (_json(quellen.get("anlage") or "") or {}).get("wechselrichter", []):
         if isinstance(w, dict) and w.get("art") == "opendtu" and w.get("ip") and w.get("seriennr"):
-            erg.append({"schluessel": str(w.get("schluessel") or "opendtu:%s" % w["seriennr"]), "art": "erzeuger", "name": w.get("name"), "ip": str(w["ip"]), "serial": str(w["seriennr"])})
+            erg.append({"schluessel": str(w.get("schluessel") or "opendtu:%s" % w["seriennr"]), "art": "erzeuger", "name": w.get("name"), "ip": str(w["ip"]), "serial": str(w["seriennr"]),
+                        "regelbar": w.get("regelbar") is True, "nennleistung_w": w.get("nennleistung_w")})
     return erg
 
 
@@ -42,7 +43,7 @@ def _wert(gruppe, name):
 def eintrag(g, status, fehler=None):
     """Ein Eintrag der Zeile aus der Antwort der OpenDTU oder dem Fehlertext. Ist der Wechselrichter nicht erreichbar (zum Beispiel nachts), steht 0 W und `erreichbar` false;
     ein Fehler der Abfrage selbst (OpenDTU nicht erreichbar) setzt `fehler` und keine Messwerte."""
-    e = {"name": g["name"], "w": None, "v": None, "wh": None, "rueck_wh": None, "heute_wh": None, "temp_c": None, "erreichbar": None, "eingaenge": []}
+    e = {"schluessel": g["schluessel"], "name": g["name"], "w": None, "v": None, "wh": None, "rueck_wh": None, "heute_wh": None, "temp_c": None, "erreichbar": None, "eingaenge": []}
     if fehler is not None:
         e["fehler"] = fehler
         return e

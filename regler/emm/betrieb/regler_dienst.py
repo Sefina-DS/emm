@@ -25,6 +25,7 @@ import signal
 import threading
 import time
 
+from emm.kern.geraete import Rolle
 from emm.kern import einspeisung
 from emm import version
 from emm.kern import konfig, waechter
@@ -133,7 +134,9 @@ def _schreibe_json(pfad, inhalt):
 class Lauf:
     """Zustand des Dienstes. `bauen_fn(cfg, daten)` liefert die Geräte (dict Name -> Gerät, nur über Kommunikatoren); `cfg_fn()` die Reglerkonfiguration."""
 
-    def __init__(self, daten, bauen_fn, cfg_fn=None, jetzt=time.time, melder=print, bereit_fn=None):
+    def __init__(self, daten, bauen_fn, cfg_fn=None, jetzt=time.time, melder=print, bereit_fn=None, zusatz_fn=None, totzeit_fn=None):
+        self.totzeit_fn = totzeit_fn                           # Name -> Sekunden, um die ein Gerät träger ist als die Vorgabe der Konfiguration
+        self.zusatz_fn = zusatz_fn                             # Namen -> weitere Geräte (Erzeuger), nur wenn ausgewählt
         self.bereit_fn = bereit_fn                             # name -> (ok, Grund); ohne: alle Geräte gelten als bereit
         self.warte_grund = None
         self.daten, self.bauen_fn, self.jetzt, self.melder = daten, bauen_fn, jetzt, melder
@@ -150,6 +153,8 @@ class Lauf:
         t = self.jetzt()
         for n, g in list(self.geraete.items()):
             for aktion in ("freigeben", "stoppen"):
+                if aktion == "freigeben" and getattr(g, "rolle", None) == Rolle.HAUPT:
+                    continue                                        # den Hauptregler gibt `stoppen` frei
                 try:
                     f = getattr(g, aktion)
                     f(t) if aktion == "freigeben" else f()
@@ -160,11 +165,15 @@ class Lauf:
     def _auswahl(self, cfg):
         """(Konfiguration nur mit den ausgewählten, bereiten Geräten, None) oder (None, Grund zum Warten)."""
         wahl = lade(self.daten).get("geraete")
+        if self.zusatz_fn and wahl:
+            cfg = dataclasses.replace(cfg, geraete=cfg.geraete + tuple(self.zusatz_fn(set(wahl))))
+        if self.totzeit_fn:
+            cfg = dataclasses.replace(cfg, geraete=tuple(dataclasses.replace(g, totzeit_s=max(g.totzeit_s, self.totzeit_fn(g.name))) for g in cfg.geraete))
         geraete = tuple(g for g in cfg.geraete
                         if (wahl is None or g.name in wahl) and (self.bereit_fn is None or self.bereit_fn(g.name)[0]))
         if not geraete:
             return None, "Kein Gerät ist ausgewählt und bereit."
-        if not any(g.kann_hauptregler for g in geraete):
+        if not any(konfig.kann_auswahl_fuehren(g) for g in geraete):
             return None, "Es fehlt ein Gerät, das führen kann."
         haupt = cfg.haupt_regler if cfg.haupt_regler in {g.name for g in geraete} else "auto"
         return dataclasses.replace(cfg, geraete=geraete, haupt_regler=haupt), None
@@ -254,8 +263,9 @@ def main(args, bauen_fn):
     ap.add_argument("--takt", type=float, default=TAKT_S)
     ap.add_argument("--einmal", action="store_true", help="ein Durchlauf (zum Prüfen), dann Freigabe und Ende")
     a = ap.parse_args(args)
-    from emm.betrieb import regler_ampel
-    lauf = Lauf(a.daten, bauen_fn, melder=lambda t: print(t, flush=True), bereit_fn=regler_ampel.bereit)
+    from emm.betrieb import folger_erzeuger, regler_ampel
+    lauf = Lauf(a.daten, bauen_fn, melder=lambda t: print(t, flush=True), bereit_fn=lambda n: regler_ampel.bereit(n, daten=a.daten), totzeit_fn=regler_ampel.totzeit_s,
+                zusatz_fn=lambda wahl: folger_erzeuger.konfigs(a.daten, wahl, konfig.GeraetKonfig))
     ende = threading.Event()
     for sig in (signal.SIGTERM, signal.SIGINT):
         signal.signal(sig, lambda *_: ende.set())

@@ -363,7 +363,7 @@ class KonfigurationenFuerReferenzanlage(unittest.TestCase):
     def test_opendtu_http_konfiguration_laedt(self):
         from emm.betrieb import kommunikator_http as kh
         k = kh.konfig_laden(os.path.join(self.ORDNER, "opendtu-http-01.toml"))
-        self.assertEqual((k.treiber, k.schreiben, k.intervall_s), ("hoymiles", False, 5.0))
+        self.assertEqual((k.treiber, k.schreiben, k.intervall_s), ("hoymiles", True, 5.0))
         self.assertEqual(k.quellen["anlage"], "/mnt/emmdata/data/konfig/anlage.json")
 
     def test_shelly_http_konfiguration_laedt(self):

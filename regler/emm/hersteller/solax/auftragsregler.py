@@ -19,6 +19,7 @@ from emm.kern.geraete import Rolle
 from emm.transport.rs485 import BusFehler
 
 TTL_S = 10.0
+TTL_NETZ_S = 30.0               # über den Netzwerkstick dauert ein Durchlauf länger, die Vorgabe darf dabei nicht auslaufen
 KOMM_ORDNER = "/etc/emm/kommunikator"
 LAUF_BASIS = "/run/emm/kommunikator"
 _zaehler = itertools.count(1)
@@ -27,15 +28,32 @@ _zaehler = itertools.count(1)
 def kommunikator_fuer(geraet, ordner=KOMM_ORDNER, basis=LAUF_BASIS):
     """Laufordner des Kommunikators, der `geraet` bedient UND Schreiben freigegeben hat (`schreiben = true`); sonst None.
     Der Ordner kommt aus dem Schlüssel `lauf` der Konfiguration, sonst `<basis>/<Konfigname>` (wie der Dienst selbst)."""
+    treffer = []
     for pfad in sorted(glob.glob(os.path.join(ordner, "*.toml"))):
         try:
             with open(pfad, "rb") as f:
                 d = tomllib.load(f)
         except (OSError, ValueError):
             continue
-        if d.get("schreiben") is True and any(g.get("name") == geraet for g in d.get("geraet", [])):
-            return d.get("lauf") or os.path.join(basis, os.path.splitext(os.path.basename(pfad))[0])
-    return None
+        if any(g.get("name") == geraet for g in d.get("geraet", [])):
+            treffer.append((pfad, d))
+    if len(treffer) != 1 or treffer[0][1].get("schreiben") is not True:     # zwei Verbindungen zu einem Gerät: an keine wird gesendet
+        return None
+    pfad, d = treffer[0]
+    return d.get("lauf") or os.path.join(basis, os.path.splitext(os.path.basename(pfad))[0])
+
+
+def ttl_fuer(geraet, ordner=KOMM_ORDNER):
+    """Haltezeit einer Vorgabe, passend zum Weg des Geräts."""
+    for pfad in sorted(glob.glob(os.path.join(ordner, "*.toml"))):
+        try:
+            with open(pfad, "rb") as f:
+                d = tomllib.load(f)
+        except (OSError, ValueError):
+            continue
+        if d.get("transport") == komm.TCP_REGISTER and any(g.get("name") == geraet for g in d.get("geraet", [])):
+            return TTL_NETZ_S
+    return TTL_S
 
 
 def sender_fuer(lauf, von="regler", jetzt=time.time, schlaf=time.sleep):

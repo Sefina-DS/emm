@@ -85,6 +85,7 @@ a.knopf { background: var(--karte); color: var(--haus); border: 1px solid var(--
 .punkt { width: 10px; height: 10px; border-radius: 50%; background: var(--leise); display: inline-block; margin-right: 6px; }
 .punkt.an { background: var(--ok); } .punkt.fehler { background: var(--warn); }
 @media (max-width: 760px) { .last-e { grid-template-columns: 1fr; } }
+  .zeile[hidden] { display: none; }
 </style>
 <script>try{var t=localStorage.getItem("thema");if(t)document.documentElement.setAttribute("data-theme",t);}catch(e){}</script>
 </head>
@@ -207,6 +208,11 @@ a.knopf { background: var(--karte); color: var(--haus); border: 1px solid var(--
     <h2>LAN (Kabel)</h2>
     <div id="netz-lan" class="leise">wird gelesen ...</div>
     <div data-fehler="lan" data-knopf="Fehlerbehandlung"></div>
+  </section>
+  <section class="karte" aria-label="Offene Ports">
+    <h2>Offene Ports</h2>
+    <p class="leise">Ports, unter denen dieser Rechner im Heimnetz erreichbar ist. EMM öffnet nur die mit „EMM“ bezeichneten, nichts davon muss im Router ins Internet freigegeben werden.</p>
+    <div id="netz-ports" class="leise">wird gelesen ...</div>
   </section>
 </div>
 <div id="panel-speicher" style="display:none">
@@ -506,6 +512,7 @@ a.knopf { background: var(--karte); color: var(--haus); border: 1px solid var(--
       var kw = el("input"); kw.type = "number"; kw.min = "0"; kw.step = "0.1"; kw.style.width = "6em"; kw.value = a.kapazitaet_kwh || ""; kw.placeholder = "kWh"; kw.title = "Kapazität dieses Akkus in kWh";
       var kb = el("button", "Kapazität speichern"); kb.type = "button";
       kb.onclick = function () { api("/api/geraete/kapazitaet", { schluessel: g.schluessel, kwh: parseFloat(kw.value), quelle: "manuell" }).then(function (r) { cb.meldung(r.fehler || "Kapazität gespeichert.", !r.fehler); if (!r.fehler) cb.abbruch(); }); };
+      if (a.kapazitaet_quelle === "geraet") { kw.disabled = true; kb = el("span", "vom Gerät gelesen", "leise"); }
       rechts.appendChild(kw); rechts.appendChild(el("span", " kWh ", "leise")); rechts.appendChild(kb); rechts.appendChild(document.createTextNode(" "));
     }
     if (f.funktion === "akku") {                              // eigene Obergrenze für den Ladestrom (Sicherung, Kabel); der Akku meldet seine eigene dazu
@@ -874,7 +881,7 @@ a.knopf { background: var(--karte); color: var(--haus); border: 1px solid var(--
     if (a && a.gerat && a.gerat.akku_erkannt !== undefined) info.push(a.gerat.akku_erkannt ? "Akku über RS485 erkannt" + (a.gerat.soc !== null && a.gerat.soc !== undefined ? ", Ladestand " + a.gerat.soc + " %" : "") + ", Kapazität " + (letzteDaten && letzteDaten.anlage ? letzteDaten.anlage.akku.kapazitaet_kwh : "?") + " kWh (unter „Anlage“)" : "kein Akku erkannt");
     document.getElementById("gf-info").textContent = info.join("  |  ");
     var inh = document.getElementById("gf-inhalt"); inh.textContent = ""; bloecke = [];
-    if (w.art === "http-stick") {
+    if (w.art === "http-stick" || w.art === "opendtu") {
       var rz = el("div", undefined, "zeile"), rl = el("label"), rc = el("input"); rc.type = "checkbox"; rc.checked = !!w.regelbar;
       rl.appendChild(rc); rl.appendChild(document.createTextNode(" EMM darf die Leistung dieses Wechselrichters begrenzen"));
       var rm = el("span", "", "leise"), rb = el("div", undefined, "zeile");
@@ -888,8 +895,43 @@ a.knopf { background: var(--karte); color: var(--haus); border: 1px solid var(--
       ab_.onclick = function () { senden(100, 0, "Begrenzung aufgehoben"); };
       [pf, df, an, ab_, bm].forEach(function (x) { rb.appendChild(x); }); rb.hidden = !w.regelbar;
       rc.onchange = function () { api("/api/einstellungen/erzeuger_einstellen", { schluessel: w.schluessel, regelbar: rc.checked }).then(function (r) {
-        melde(rm, r, "gespeichert" + (rc.checked ? "" : "; eine laufende Begrenzung wird aufgehoben")); if (r.fehler) rc.checked = !rc.checked; else { w.regelbar = rc.checked; rb.hidden = !rc.checked; } }); };
+        melde(rm, r, "gespeichert" + (rc.checked ? "" : "; eine laufende Begrenzung wird aufgehoben"));
+        if (r.warnung) { rm.className = "fehler-text"; rm.textContent = "Achtung: " + r.warnung; alert(r.warnung); } if (r.fehler) rc.checked = !rc.checked; else { w.regelbar = rc.checked; rb.hidden = !rc.checked; } }); };
       rz.appendChild(rl); rz.appendChild(rm); inh.appendChild(rz); inh.appendChild(rb);
+    }
+    if (w.art === "opendtu") {
+      var zz = el("div", undefined, "zeile"), zb = el("button", "DTU von EMM führen lassen"), zm = el("span", "", "leise"); zb.type = "button";
+      var dtu = function (ja) { zb.disabled = true; zm.className = "leise"; zm.textContent = ja ? "wird eingerichtet ..." : "wird gelesen ...";
+        return api("/api/einstellungen/dtu_einrichten", { schluessel: w.schluessel, bestaetigt: ja }).then(function (r) { zb.disabled = false;
+          if (!r.fehler && r.vorschau) {
+            var warn = (r.warnungen || []).length ? "ACHTUNG:\n" + r.warnungen.join("\n") + "\n\n" : "";
+            if (!r.vorschau.length) { zm.className = warn ? "fehler-text" : "ok-text"; zm.textContent = "Die DTU ist schon so eingerichtet. " + (r.warnungen || []).join(" "); return; }
+            if (confirm(warn + "In der DTU wird geändert:\n\n- " + r.vorschau.join("\n- ") + "\n\nÄndern?")) return dtu(true);
+            zm.textContent = "nichts geändert"; return; }
+          zm.className = r.fehler ? "fehler-text" : "ok-text"; zm.textContent = r.fehler || r.meldung; }); };
+      zb.onclick = function () { dtu(false); };
+      zz.appendChild(zb); zz.appendChild(zm); inh.appendChild(zz);
+      var vz = el("div", undefined, "zeile"), vb2 = el("button", "DTU-Version prüfen"), vu = el("button", "Sichern und updaten"), vt = el("span", "", "leise");
+      vb2.type = vu.type = "button"; vu.hidden = true;
+      var post = function (aktion, ja) { return api("/api/einstellungen/dtu_update", { schluessel: w.schluessel, aktion: aktion, bestaetigt: ja }); };
+      var zeige = function (text, cls) { vt.className = cls || "leise"; vt.textContent = text; };
+      var verfolgen = function () {
+        post("fortschritt").then(function (r) {
+          if (r.laeuft) { zeige(r.schritt + " ..."); return setTimeout(verfolgen, 3000); }
+          var e = r.ergebnis || {}; zeige(e.fehler || e.meldung || r.fehler || "", e.ok ? "ok-text" : "fehler-text"); vb2.disabled = false;
+        }).catch(function () { setTimeout(verfolgen, 5000); });
+      };
+      vb2.onclick = function () { zeige("wird gelesen ..."); vu.hidden = true;
+        post("stand").then(function (r) {
+          if (r.fehler) return zeige(r.fehler, "fehler-text");
+          zeige("Installiert: " + r.version + ", geprüft mit EMM: " + r.empfohlen + (r.grund ? ". " + r.grund : ""), r.update ? "leise" : "ok-text"); vu.hidden = !r.update; }); };
+      vu.onclick = function () {
+        if (!confirm("DTU jetzt updaten? EMM sichert die Einstellungen, spielt die geprüfte Fassung ein und prüft danach. Während des Updates (einige Minuten) die DTU nicht vom Strom trennen. Schlägt das Einspielen fehl, muss sie im schlimmsten Fall per USB neu bespielt werden.")) return;
+        vu.hidden = true; vb2.disabled = true;
+        post("start", true).then(function (r) { if (r.fehler) { vb2.disabled = false; return zeige(r.fehler, "fehler-text"); } verfolgen(); }); };
+      vz.appendChild(vb2); vz.appendChild(vu); vz.appendChild(vt); inh.appendChild(vz);
+      var az = el("div", "", "fehler-text"); inh.appendChild(az);
+      api("/api/einstellungen/dtu_abschaltung", { schluessel: w.schluessel }).then(function (r) { az.textContent = r.text || ""; });
     }
     if (w.art === "shelly" || w.art === "modbus-zaehler") {
       var vb = el("div", undefined, "zeile");
@@ -1268,6 +1310,13 @@ a.knopf { background: var(--karte); color: var(--haus); border: 1px solid var(--
       document.getElementById("karte-wlan").style.display = wlan.length ? "" : "none";
       sysNetz("netz-wlan", wlan, "Kein WLAN-Gerät gefunden", true, d.dns);
       sysNetz("netz-lan", d.lan || [], "Keine Kabel-Schnittstelle gefunden", false, d.dns);
+      var pb = document.getElementById("netz-ports"); pb.textContent = ""; pb.className = "";
+      (d.ports || []).forEach(function (p) {
+        var z = el("div", undefined, "zeile" + (p.offen ? "" : " leise"));
+        z.appendChild(el("strong", p.protokoll + " " + p.port));
+        z.appendChild(el("span", " " + p.wofuer + (p.offen ? "" : " (zurzeit zu)")));
+        pb.appendChild(z);
+      });
       sysZeilen("sp-daten", sysPlatz(d.daten));
       sysZeilen("sp-system", sysPlatz(d.system));
       sysLaufwerke(d.usb || [], d.speicher_status);

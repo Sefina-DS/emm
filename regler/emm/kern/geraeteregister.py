@@ -656,12 +656,17 @@ def akku_paket(daten):
     """Alle Akkus als ein Paket: Summe der Kapazität der aktiven Akkus und die Einzelliste. Ohne Register (ältere Instanz) gilt die Anlagenkapazität."""
     reg = lade(daten)
     akkus = []
+    from emm.kern import akkuwerte
+    gelesen = akkuwerte.lesen(daten)
     for k, g in reg["geraete"].items():
         if "akku" in g.get("angebot", []) and "akku" in g:
             a = g["akku"]
             akkus.append({"schluessel": k, "name": g.get("name"), "zustand": a.get("zustand", INAKTIV), "kapazitaet_kwh": a.get("kapazitaet_kwh"),
                           "kapazitaet_quelle": a.get("quelle", "manuell"), "max_ladestrom_a": a.get("max_ladestrom_a"),
                           "laderegler": ladegrenze(daten, k, None, None, reg)["laderegler"]})
+            kwh = (gelesen.get(g.get("name")) or {}).get("installiert_kwh")
+            if kwh:                                                  # vom Gerät gelesen: gilt vor dem Handeintrag
+                akkus[-1].update(kapazitaet_kwh=kwh, kapazitaet_quelle="geraet")
     if not akkus:
         k = (anlage.lade(daten).get("akku") or {}).get("kapazitaet_kwh")
         return {"kapazitaet_kwh": k, "akkus": [], "unvollstaendig": [], "aus_anlage": True}

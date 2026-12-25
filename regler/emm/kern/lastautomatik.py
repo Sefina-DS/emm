@@ -15,6 +15,7 @@ import json
 import os
 import time
 
+from emm.kern import akkuwerte
 from emm.kern import einspeisung
 from emm.kern import netzschalten
 from emm.kern import erzeuger_aus
@@ -509,7 +510,7 @@ def konfig_aus_anlage(a, daten=None):
         regeln = akkupuffer.lade(daten)
         cfg.akku_entladen_erlaubt, cfg.akku_reserve_soc = regeln["entladen_erlaubt"], regeln["reserve_soc"]
     try:
-        cfg.kapazitaet_kwh = float(a["akku"]["kapazitaet_kwh"])
+        cfg.kapazitaet_kwh = float((akkuwerte.kapazitaet_kwh(daten) if daten else None) or a["akku"]["kapazitaet_kwh"])
     except (KeyError, TypeError, ValueError):
         pass
     return cfg

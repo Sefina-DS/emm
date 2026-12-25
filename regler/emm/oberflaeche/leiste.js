@@ -7,7 +7,7 @@
   }
   function stil() {
     var s = document.createElement("style");
-    s.textContent = "#emm-leiste{display:flex;flex-wrap:wrap;gap:8px 14px;align-items:center;padding:8px 14px;font-size:.92rem;border-bottom:1px solid var(--linie,#e1e6ed);background:var(--karte,#fff);color:var(--text,#1b2430)}" +
+    s.textContent = "#emm-leiste{display:flex;flex-wrap:wrap;gap:8px 14px;align-items:center;padding:8px 14px;font-size:.92rem;border-bottom:1px solid var(--linie,#e1e6ed);background:var(--karte,#fff);color:inherit}" +
       "#emm-leiste.info{border-left:6px solid var(--haus,#3b82f6)}#emm-leiste.warn{border-left:6px solid #d97706}#emm-leiste.fehler{border-left:6px solid var(--warn,#dc2626)}" +
       "#emm-leiste .t{flex:1 1 20em}#emm-leiste button,#emm-leiste a{font:inherit;padding:3px 10px;border:1px solid var(--linie,#e1e6ed);border-radius:8px;background:transparent;color:inherit;cursor:pointer;text-decoration:none}" +
       "#emm-leiste .haupt{border-color:var(--haus,#3b82f6);color:var(--haus,#3b82f6)}";
@@ -60,7 +60,7 @@
     NETZ = el("div"); NETZ.id = "emm-netzleiste"; NETZ.setAttribute("role", "status");
     liste.forEach(function (m) {
       var p = el("div", m.text);
-      p.style.cssText = "padding:8px 14px;font-size:.92rem;border-bottom:1px solid var(--linie,#e1e6ed);background:var(--karte,#fff);color:var(--text,#1b2430);border-left:6px solid " +
+      p.style.cssText = "padding:8px 14px;font-size:.92rem;border-bottom:1px solid var(--linie,#e1e6ed);background:var(--karte,#fff);color:inherit;border-left:6px solid " +
         (m.stufe === "stoerung" ? "var(--warn,#dc2626)" : "#d97706");
       NETZ.appendChild(p);
     });

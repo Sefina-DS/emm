@@ -16,6 +16,8 @@ EMM ist ein Energiemanagement für Photovoltaik-Anlagen mit oder ohne Speicher. 
 - **Geräte finden:** Ein Knopf sucht im Netz und an den USB-Adaptern. Du entscheidest, was übernommen wird.
 - **Lastautomatik:** schaltet freigegebene Shelly-Verbraucher bei Überschuss. Sie ist anfangs aus und meldet dann nur, was sie tun würde.
 - **Leistung von Hand begrenzen:** Growatt mit WLAN-Stick, für eine gewählte Dauer.
+- **Hoymiles über OpenDTU-OnBattery regeln:** EMM ist der Stromzähler der DTU, die DTU regelt ihre Wechselrichter selbst (bisher nur bei kleiner Leistung geprüft).
+- **Akku über Victron:** Kapazität, Zellspannungen und Temperaturen vom Gerät lesen (LiFePO4), mit Hinweis, wenn der Ladestand nicht zum entnommenen Strom passt.
 - **PV-Prognose:** aus der Wetterprognose, getrennt für jede Dachfläche. Nach außen geht nur dein auf zwei Stellen gerundeter Standort.
 - **§14a und Einspeisung:** betroffene Geräte und ihre Reihenfolge eintragen, Ein/Aus-Geräte bei einer Begrenzung abschalten (nur mit Haken), eine Begrenzung zur Probe auslösen, Nachweis als PDF.
 - **Datensicherung** auf ein NAS (Synology) und **Aktualisierung** aus GitHub-Releases, die bei einem Fehler selbst zum alten Stand zurückkehrt.
@@ -28,6 +30,8 @@ EMM ist ein Energiemanagement für Photovoltaik-Anlagen mit oder ohne Speicher. 
 - **Regler für SolaX-Wechselrichter:** Ein Hauptgerät regelt, die anderen folgen. Er ist ab Werk aus und schreibt nur an Geräte, die du anhakst. Die einzelnen Befehle sind an den Geräten geprüft, das Zusammenspiel im Betrieb noch nicht.
 - **Einspeisegrenze (§ 9 EEG):** Ist der Regler an, hält er die eingetragene Grenze ein.
 - **Schutz bei Ausfall:** Ein SolaX-Wechselrichter kann abschalten, wenn EMM sich nicht mehr meldet. Was bei welchem Gerät geprüft ist, steht in der [Geräteliste](GERAETELISTE.md).
+- **Hoymiles direkt begrenzen** (ohne den Regler der DTU), Überwachung der DTU und Abschalten von Wechselrichtern mit Firmware 2.0.4 bei einer Einspeisegrenze: nur gegen eine Nachbildung geprüft.
+- **Schreiben über den SolaX-WLAN-Dongle:** eingebaut, aus EMM heraus noch nicht an einem Gerät erprobt.
 - **EEBUS:** Der Dienst für die Steuerbox des Messstellenbetreibers ist ab Werk aus, nur gegen eine simulierte Steuerbox geprüft und nicht zertifiziert.
 
 Verlass dich bei §14a und Einspeisegrenze noch nicht auf EMM. Ob es deine Pflichten gegenüber dem Netzbetreiber erfüllt, ist nicht geprüft.
@@ -39,7 +43,6 @@ Verlass dich bei §14a und Einspeisegrenze noch nicht auf EMM. Ob es deine Pflic
 - **Akku gezielt laden, entladen oder halten (SolaX Hybrid):** Der Befehl ist eingebaut und an einem X3-Hybrid G4 mit bis zu 8 kW gemessen. Weder Oberfläche noch Automatik benutzen ihn bisher.
 - **Akkupuffer:** vor einem sonnigen Mittag Platz im Akku schaffen. Zurzeit wird nur gerechnet, nichts gesendet. Entladen wird nur mit deiner Erlaubnis, und beim Entladen kann Akkustrom ins Netz fließen: Kläre vorher, ob dein Anschluss und deine Verträge das zulassen.
 - **§14a:** Stufen oder eine Leistungsvorgabe für Geräte, nicht nur Ein/Aus.
-- **Hoymiles über OpenDTU begrenzen.**
 
 ## Unterstützte Geräte
 

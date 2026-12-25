@@ -18,6 +18,7 @@ import signal
 import time
 import tomllib
 
+from emm.kern import akkuwerte
 from emm.betrieb import kommunikator as km
 from emm.betrieb import kommunikator_http as kh
 
@@ -99,6 +100,11 @@ class ModbusKommunikator(kh.HttpKommunikator):
         zeilen.extend(self.modul.netz_zeile(e, t) for e in netz)
         if akkus:
             zeilen.append(self.modul.akku_zeile(akkus, t))
+            if not self.probe:
+                try:
+                    akkuwerte.merke(os.path.dirname(os.path.abspath(self.k.out)), akkus, t)
+                except OSError as e:
+                    print("Akkuwerte nicht speicherbar: %s" % e, flush=True)
         for z in zeilen:
             if self.probe:
                 self.letzte_zeilen.append(z)

@@ -40,6 +40,11 @@ EINSTELLUNGEN = {                                               # Name -> (Schre
 }
 EINSTELLUNG_LESEN = 0x0093                                      # 0x0093 (Min SOC oben, Netzladen unten) und 0x0094 (Laden bis), nur lesen
 HALTEN_S = 2.5                                                  # Erneuerung der Vorgabe (Hybrid und PRO fallen nach 5 s Zeitüberwachung zurück)
+# Über den Netzwerkstick liegt zwischen zwei Anfragen eine Pause (die Cloud liest mit): seltener erneuern, sonst bliebe keine Zeit zum Lesen. Dazu muss das Gerät länger
+# auf die nächste Vorgabe warten. Protokoll V3.29: „Time_of_Duration“ (0x0082) in Sekunden, „RemoteCtrlTimeOut“ (0x0088) 4 bis 65535 s. Über den Stick noch an keinem Gerät erprobt.
+NETZ_HALTEN_S = 8.0
+NETZ_HALTEN_MIC_S = 15.0                                        # der MIC behält die Begrenzung ohnehin
+NETZ_DAUER_S, NETZ_TIMEOUT_S = 30, 20
 REGEL_REGISTER = {"hybrid": 0x007C, "pro": 0x007C, "mic": 0x1800}
 ENTSPERR_WERT = 0x1AD4
 UHR_FELDER = ("sekunde", "minute", "stunde", "tag", "monat", "jahr_2")
@@ -355,7 +360,22 @@ def _akku(parameter, k):
     text = "Akku %s %d W" % ("entladen" if w < 0 else "laden", abs(soll))
     if soll != w:
         text += " (begrenzt, gewünscht %d W)" % abs(w)
-    return {"ok": True, "ergebnis": text, "wert": soll, "halten_s": HALTEN_S}
+    return {"ok": True, "ergebnis": text, "wert": soll, "halten_s": halten_s(k)}
+
+
+def halten_s(k):
+    if not getattr(k.bus, "netz", False):
+        return HALTEN_S
+    return NETZ_HALTEN_MIC_S if k.art == "mic" else NETZ_HALTEN_S
+
+
+def _fuer_netz(k, rahmen):
+    """Fernsteuerung 0x007C (13 Register) über den Netzwerkstick: Dauer und Zeitüberwachung verlängern. Andere Rahmen bleiben, wie sie sind."""
+    if not getattr(k.bus, "netz", False) or len(rahmen) != 35 or rahmen[1:6] != struct.pack(">BHH", 16, 0x007C, 13):
+        return rahmen
+    regs = list(struct.unpack(">13H", rahmen[7:33]))
+    regs[6], regs[12] = NETZ_DAUER_S, NETZ_TIMEOUT_S
+    return _rahmen(rahmen[:7] + struct.pack(">13H", *regs))
 
 
 def regel(parameter, k):
@@ -367,6 +387,7 @@ def regel(parameter, k):
         return _akku(parameter, k)
     try:
         rahmen, wert = _regel_rahmen(k.art, k.adresse, parameter)
+        rahmen = _fuer_netz(k, rahmen)
     except (ValueError, TypeError) as e:
         return {"ok": False, "fehler": str(e)}
     wiederholt = bool(getattr(k, "wiederholung", False))
@@ -388,7 +409,7 @@ def regel(parameter, k):
         return {"ok": False, "fehler": "Akkuvorgabe nicht beendet: %s" % akku_fehler, "ergebnis": akku_fehler}
     if wert is None:
         return {"ok": True, "ergebnis": "frei"}
-    return {"ok": True, "ergebnis": "Vorgabe %s" % (wert,), "wert": wert, "halten_s": HALTEN_S}
+    return {"ok": True, "ergebnis": "Vorgabe %s" % (wert,), "wert": wert, "halten_s": halten_s(k)}
 
 
 WARTUNG_UHR_ZEIT = "03:30"
@@ -415,9 +436,10 @@ def ausfallschutz(art):
 def ausfallschutz_hinweis(art):
     """Was der Besitzer vor dem Einschalten wissen muss."""
     if art == "mic":
-        return "Der Wechselrichter schaltet ab, wenn rund 10 Sekunden niemand mit ihm spricht, auch bei einem Neustart von EMM."
+        return ("Der Wechselrichter schaltet ab, wenn rund 10 Sekunden niemand mit ihm spricht, auch bei einem Neustart von EMM. Im Versuch blieb er nach dem "
+                "Ende einer Drosselung abgeschaltet, bis ein weiterer Befehl kam. Zusammen mit dem Regler noch nicht einschalten.")
     return ("Die RS485-Schnittstelle wird auf DataHub gestellt. Fehlt die Verbindung rund 60 Sekunden, geht der Wechselrichter auf Fehler und liefert nichts "
-            "mehr, auch nicht ins Haus.")
+            "mehr, auch nicht ins Haus." + (" Im ersten Versuch hat ein Hybrid dabei nicht reagiert." if art == "hybrid" else ""))
 
 
 def _schutz_lesen(k):
@@ -461,6 +483,8 @@ def schutz(parameter, k):
     an = parameter.get("an")
     if an is not None and not isinstance(an, bool):
         return nein("an muss wahr oder falsch sein")
+    if an and getattr(k.bus, "netz", False):
+        return nein("Der Ausfallschutz überwacht die RS485-Buchse. Über den WLAN-Stick spricht dort niemand, das Gerät ginge auf Störung. Er wird nicht eingeschaltet.")
     stand = _schutz_lesen(k)
     if stand is None:
         return nein("Stand nicht lesbar, es wird nichts gesendet")

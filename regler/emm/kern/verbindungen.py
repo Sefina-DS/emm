@@ -93,7 +93,7 @@ def _netzzaehler(anlage_daten, nach_id, gruppen, hinweise):
 
 
 def _tcp(anlage_daten, hinweise):
-    """Wechselrichter über ihren Netzwerkstick (`transport.art = "modbus-tcp"`): je Adresse eine eigene Verbindung, nur Lesen. Takt und Abstand nennt der Treiber."""
+    """Wechselrichter über ihren Netzwerkstick (`transport.art = "modbus-tcp"`): je Adresse eine eigene Verbindung. Takt und Abstand nennt der Treiber."""
     gruppen = {}
     for w in anlage_daten.get("wechselrichter") or []:
         t = anlage.transport_von(w)
@@ -162,7 +162,7 @@ def soll(anlage_daten, adapter_liste=None, schreiben_adapter=()):
             x["name"] = x["art"] if namen.count(x["art"]) == 1 else "%s%d" % (x["art"], x["adresse"])
         if "host" in g:
             erg.append({"adapter": aid, "port": None, "real": None, "baud": None, "host": g["host"], "tcp_port": g["tcp_port"], "anfrage_pause_s": g["anfrage_pause_s"],
-                        "hersteller": g["geraete"][0]["treiber"], "geraete": g["geraete"], "vorhanden": True, "schreiben": False, "wartung": False,
+                        "hersteller": g["geraete"][0]["treiber"], "geraete": g["geraete"], "vorhanden": True, "schreiben": aid in set(schreiben_adapter), "wartung": False,
                         "beobachten": any(hat_beobachten(x["treiber"], x["art"]) for x in g["geraete"])})
             continue
         a = nach_id.get(aid)
@@ -212,10 +212,13 @@ def regler_auswahl(daten):
 
 
 def mit_freigabe(verbindungen, auswahl):
-    """Schreibfreigabe zusätzlich für jede RS485-Verbindung, an der ein ausgewähltes Gerät hängt (Netzwerkverbindungen bleiben ohne)."""
+    """Schreibfreigabe zusätzlich für jede Verbindung, an der ein ausgewähltes Gerät hängt. Über den Netzwerkstick gibt es die Wartung des Treibers (Uhr stellen)
+    erst mit dieser Freigabe: Ohne Häkchen wird darüber nichts von selbst geschrieben."""
     for v in verbindungen:
-        if not v.get("host") and any(g.get("name") in auswahl for g in v.get("geraete") or []):
+        if any(g.get("name") in auswahl for g in v.get("geraete") or []):
             v["schreiben"] = True
+        if v.get("host") and v.get("schreiben"):
+            v["wartung"] = any(hat_wartung(g.get("treiber"), g.get("art")) for g in v.get("geraete") or [])
     return verbindungen
 
 
@@ -229,10 +232,14 @@ def text_fuer(name, v):
         z[3:6] = ['transport = "modbus-tcp-register"', 'host = "%s"' % v["host"], "port = %d" % v["tcp_port"], "anfrage_pause_s = %s" % _zahl(v["anfrage_pause_s"])]
         if v.get("beobachten"):
             z.insert(4, "beobachten = true")
+
+    def stelle():                                   # hinter den Angaben zur Verbindung
+        return next(i for i, x in enumerate(z) if x.startswith("lauf = "))
+
     if v.get("wartung"):
-        z.insert(z.index('transport = "rs485"') + 3, "wartung = true")                           # Wartung des Treibers (Uhr stellen) darf der Dienst selbst ausführen
+        z.insert(stelle(), "wartung = true")                           # Wartung des Treibers (Uhr stellen) darf der Dienst selbst ausführen
     if v.get("schreiben"):
-        z.insert(z.index('transport = "rs485"') + 3, "schreiben = true")                         # Schreibfreigabe für Aufträge (Whitelist und Limit des Treibers gelten weiter)
+        z.insert(stelle(), "schreiben = true")                         # Schreibfreigabe für Aufträge (Whitelist und Limit des Treibers gelten weiter)
     if v.get("beobachten") and not v.get("host"):
         z.insert(z.index('transport = "rs485"') + 3, "beobachten = true")                        # Änderungen der vom Treiber genannten Einstellungsregister protokollieren
     for g in v["geraete"]:

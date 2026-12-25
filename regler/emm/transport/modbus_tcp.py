@@ -1,4 +1,4 @@
-"""Modbus-TCP-Leser (nur lesend): Funktionen 03 und 04. Es gibt hier absichtlich **keine** Schreibfunktion.
+"""Modbus TCP. `Verbindung` liest nur (Funktionen 03 und 04) und hat absichtlich **keine** Schreibfunktion; `SchreibVerbindung` sendet zusätzlich 06 und 16.
 
 Eine Verbindung bedient eine Abfrage nach der anderen; mit `with` benutzen, damit sie geschlossen wird. Fehler: `OSError` (Netz, Zeitüberschreitung, Abbruch) und
 `ModbusFehler` (das Gerät antwortet mit einer Ausnahme oder die Antwort ist unbrauchbar)."""
@@ -61,3 +61,21 @@ class Verbindung:
         if rest[0] != funktion or len(rest) < 2 or rest[1] != anzahl * 2 or len(rest) != 2 + anzahl * 2:
             raise ModbusFehler("unerwartete Länge der Antwort")
         return list(struct.unpack(">%dH" % anzahl, rest[2:]))
+
+
+class SchreibVerbindung(Verbindung):
+    """Verbindung, die zusätzlich einen fertigen Befehl senden kann. Nur für Geräte, deren Netzwerkstick Befehle annimmt; Zähler und andere Leser benutzen `Verbindung`."""
+
+    def senden(self, pdu):
+        """Sendet `pdu` (Funktionscode und Daten) und gibt die Antwort ohne Kopf zurück. Nur die Schreibfunktionen 06 und 16."""
+        if len(pdu) < 5 or pdu[0] not in (6, 16):
+            raise ModbusFehler("nur Schreibfunktionen 06 und 16 sind erlaubt")
+        self._tid = (self._tid % 0xFFFF) + 1
+        self._s.sendall(struct.pack(">HHHB", self._tid, 0, len(pdu) + 1, self.unit) + bytes(pdu))
+        tid, pid, laenge, unit = struct.unpack(">HHHB", self._holen(7))
+        if tid != self._tid or pid != 0 or not (2 <= laenge <= 260):
+            raise ModbusFehler("unbrauchbare Antwort")
+        rest = self._holen(laenge - 1)
+        if rest[0] & 0x80:
+            raise ModbusFehler("Ausnahme %s des Geräts" % (rest[1] if len(rest) > 1 else "?"))
+        return rest

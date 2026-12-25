@@ -67,7 +67,8 @@ def lese(g, timeout):
     if g.get("treiber") == "victron-gx":
         from emm.hersteller.victron import gx
         if g.get("art") == ART_AKKU:
-            return gx.lese_akku(g["ip"], g["port"], g["unit"], timeout)
+            from emm.hersteller.victron import mqtt
+            return dict(gx.lese_akku(g["ip"], g["port"], g["unit"], timeout), **mqtt.zusatz(g["ip"], g["unit"]))
         return (gx.lese_netz if g.get("art") == ART_NETZ else gx.lese_pv)(g["ip"], g["port"], g["unit"], timeout)
     return em24.lese(g["ip"], g["port"], g["unit"], timeout)
 
@@ -79,6 +80,8 @@ def eintrag(g, werte, fehler=None):
             e["fehler"] = fehler
         else:
             e.update({k: werte.get(k) for k in ("soc", "w", "v", "a", "temp_c", "kapazitaet_ah", "soh", "ladestrom_max_a")})
+            e.update({k: werte[k] for k in ("installiert_kwh", "installiert_ah", "entnommen_ah", "soc_bms", "zellen", "zelle_min_v", "zelle_max_v", "zelle_min", "zelle_max",
+                                           "temp_min_c", "temp_max_c", "sperrt_laden", "sperrt_entladen") if k in werte})
         return e
     e = {"name": g["name"], "w": None, "l": None, "v": None, "i": None, "pf": None, "f": None, "bezug_wh": None, "einsp_wh": None}
     if fehler is not None:

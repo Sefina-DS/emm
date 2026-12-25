@@ -27,16 +27,16 @@ class FolgerRegelung:
             self.letzte = jetzt
 
     def _ausdrueckbar(self, g, ziel_w):
-        return g.art == "mic" or ziel_w <= PRO_MAX_BEGRENZUNG_W
+        return g.art == "mic" or g.prozent or ziel_w <= PRO_MAX_BEGRENZUNG_W
 
     def schritt(self, jetzt, mess, haupt, rollen):
         c = self.cfg
         mh = mess.get(haupt)
         if mh is None or not mh.erreichbar or mh.netz_w is None:
             return []
-        folger = [g for g in c.geraete if g.art in ("pro", "mic") and rollen.get(g.name) == Rolle.FOLGER
+        folger = [g for g in c.geraete if (g.art in ("pro", "mic") or g.prozent) and rollen.get(g.name) == Rolle.FOLGER
                   and mess.get(g.name) is not None and mess[g.name].erreichbar]
-        if not folger or jetzt - self.letzte < c.regel_totzeit_s:
+        if not folger or jetzt - self.letzte < max([c.regel_totzeit_s] + [g.totzeit_s for g in folger if g.name in self.cap]):
             return []
         e = mh.netz_w - (c.einspeise_grenze_w - c.einspeise_puffer_w)
         alt = dict(self.cap)

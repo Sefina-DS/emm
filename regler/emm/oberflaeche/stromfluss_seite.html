@@ -136,6 +136,7 @@ dialog.fenster::backdrop{background:rgba(3,6,12,.65)}
   <dialog class="fenster" id="akku-dlg" aria-labelledby="akku-titel">
     <div class="kopf"><div><h2 id="akku-titel">Akku</h2><div class="sum" id="akku-sum"></div></div><button class="zu" id="akku-zu" aria-label="Schließen">×</button></div>
     <div class="liste" id="akku-liste"></div>
+    <details id="akku-mehr" hidden><summary style="cursor:pointer;padding:8px 0">Details</summary><div class="liste" id="akku-mehr-liste"></div></details>
     <div class="fuss" id="akku-fuss"></div>
   </dialog>
 
@@ -332,7 +333,9 @@ function akkuFenster(probleme) {
   $('akku-sum').textContent = (soc == null ? '–' : Math.round(soc) + ' %') + (lad ? ' · ' + lad : '');
   const l = $('akku-liste'); l.innerHTML = '';
   if (probleme.length) probleme.forEach(t => zeileKV(l, '⚠ ' + t, '', '', 'bad'));
-  else zeileKV(l, 'Zustand', 'in Ordnung', '✓ Akku und Hybrid melden keine Störung', 'ok');
+  else if (!(a.hinweise || []).length) zeileKV(l, 'Zustand', 'in Ordnung', '✓ Keine Störung gemeldet', 'ok');
+  (a.hinweise || []).forEach(t => zeileKV(l, '⚠ ' + t, '', '', 'bad'));
+  akkuDetails(a.details || []);
   const gespeichert = soc != null && kap ? soc / 100 * kap : null;
   zeileKV(l, 'Ladestand', soc == null ? '–' : Math.round(soc) + ' %',
           gespeichert == null ? '' : '≈ ' + kwh(gespeichert) + ' kWh von ' + kwh(kap) + ' kWh gespeichert');
@@ -343,7 +346,7 @@ function akkuFenster(probleme) {
   const MODI = ['Self Use', 'Feed-in Priority', 'Backup', 'Manual', 'Peak Shaving', 'TOU'], modus = a.arbeitsmodus == null ? null : (MODI[a.arbeitsmodus] || 'Modus ' + a.arbeitsmodus);
   $('akku-fuss').textContent = a.entlade_quelle === 'hybrid' ? 'Die Entladegrenze wird aus dem Hybrid gelesen (Arbeitsmodus ' + modus + ', jede Minute neu geprüft).'
     : a.entlade_quelle === 'modus' ? 'Arbeitsmodus ' + modus + ': Für diesen Modus gibt es keine einzelne Entladegrenze, deshalb keine Anzeige.'
-    : grenze != null ? 'Die Entladegrenze ist ein fester Wert (die Einstellung im Hybrid ist gerade nicht lesbar).' : '';
+    : grenze != null ? (a.art === 'hybrid' && (d.geraete || {}).hybrid ? 'Die Entladegrenze ist ein fester Wert (die Einstellung im Hybrid ist gerade nicht lesbar).' : 'Die Entladegrenze ist ein fester Wert.') : '';
   let prog = '';
   if (w != null && soc != null && kap && Math.abs(w) >= 300) {
     const kw = Math.abs(w) / 1000;
@@ -364,6 +367,20 @@ function akkuFenster(probleme) {
   zeileKV(l, 'Temperatur', t == null ? '–' : t.toLocaleString('de-DE', {maximumFractionDigits: 0}) + ' °C', '');
   zeileKV(l, 'Angeschlossen an', a.haengt_an || '–', a.bms_ok === true ? 'BMS verbunden' : a.bms_ok === false ? 'BMS nicht verbunden' : '');
   zeileKV(l, 'Heute', s.akku_laden == null ? 'wird geladen …' : kwh(s.akku_laden) + ' kWh geladen', s.akku_entladen == null ? '' : kwh(s.akku_entladen) + ' kWh entladen');
+}
+function akkuDetails(liste) {                               // zugeklappt: Zellen, Temperaturen, die einzelnen Ladestände
+  const box = $('akku-mehr'), l = $('akku-mehr-liste'); box.hidden = !liste.length; l.innerHTML = '';
+  const z = (x, n) => x == null ? '–' : x.toLocaleString('de-DE', {minimumFractionDigits: n, maximumFractionDigits: n});
+  liste.forEach(a => {
+    if (liste.length > 1) zeileKV(l, a.name, '', '');
+    if (a.zelle_min_v != null && a.zelle_max_v != null)
+      zeileKV(l, 'Zellspannung', z(a.zelle_min_v, 3) + ' bis ' + z(a.zelle_max_v, 3) + ' V',
+              'Abstand ' + z((a.zelle_max_v - a.zelle_min_v) * 1000, 0) + ' mV · niedrigste ' + (a.zelle_min || '–') + ', höchste ' + (a.zelle_max || '–') + (a.zellen ? ' · ' + z(a.zellen, 0) + ' Zellen' : ''));
+    if (a.temp_min_c != null && a.temp_max_c != null) zeileKV(l, 'Zelltemperatur', z(a.temp_min_c, 0) + ' bis ' + z(a.temp_max_c, 0) + ' °C', '');
+    zeileKV(l, 'Ladestand Anzeige', a.soc == null ? '–' : z(a.soc, 0) + ' %', 'danach wird geschaltet');
+    if (a.soc_nach_ah != null) zeileKV(l, 'Nach entnommenen Ah', z(a.soc_nach_ah, 0) + ' %', z(Math.abs(a.entnommen_ah), 0) + ' von ' + z(a.installiert_ah, 0) + ' Ah entnommen');
+    if (a.soc_bms != null) zeileKV(l, 'Laut BMS', z(a.soc_bms, 0) + ' %', '');
+  });
 }
 function akkuOeffnen() { const dlg = $('akku-dlg'); akkuFenster(akkuProbleme(solar.jetzt)); if (!dlg.open) dlg.showModal(); }
 $('nA').addEventListener('click', akkuOeffnen);

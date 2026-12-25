@@ -1,9 +1,13 @@
 """Weg „WLAN-Dongle“ (Modbus TCP) für Wechselrichter: Fenster, Abstand, Konfiguration, Verbindungen, Umstellen in der Anlage und Funde."""
 import os
 import shutil
+import socketserver
+import struct
 import sys
 import tempfile
+import threading
 import tomllib
+import types
 import unittest
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
@@ -12,6 +16,8 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from emm.betrieb import kommunikator as komm                       # noqa: E402
 from emm.kern import anlage, geraeteregister as gr, verbindungen as v  # noqa: E402
 from emm.betrieb import registerbus_tcp as tr         # noqa: E402
+from emm.hersteller.solax import auftragsregler, schreibweg, telegramme          # noqa: E402
+from emm.betrieb import regler_ampel                               # noqa: E402
 from emm.transport.rs485 import BusFehler                          # noqa: E402
 from modbus_attrappe import Attrappe                               # noqa: E402
 
@@ -116,13 +122,124 @@ class KonfigUndVerbindungen(unittest.TestCase):
         schnell = {(f.fc, f.start, f.anzahl) for f in bus.fenster.values() if not f.langsam}
         self.assertLessEqual(len(schnell), 5, schnell)               # wenige Anfragen je Runde, damit die Cloud Platz hat
 
-    def test_ueber_den_stick_wird_nie_geschrieben(self):
-        verb, _ = v.soll(self.ANLAGE, adapter_liste=[], schreiben_adapter=["tcp-192.0.2.212-502"])
-        self.assertFalse(verb[0]["schreiben"])
+    def test_ohne_freigabe_wird_ueber_den_stick_nicht_geschrieben(self):
+        verb, _ = v.soll(self.ANLAGE, adapter_liste=[])
+        v.mit_freigabe(verb, set())
+        self.assertEqual((verb[0]["schreiben"], verb[0]["wartung"]), (False, False))
+        k = komm.konfig_aus_dict(tomllib.loads(v.abgleich(verb, {})[0][0]["text"]))
+        self.assertFalse(komm.bus_fuer(k).darf_schreiben)
+
+    def test_haekchen_gibt_schreiben_und_wartung_ueber_den_stick_frei(self):
+        verb, _ = v.soll(self.ANLAGE, adapter_liste=[])
+        v.mit_freigabe(verb, {"hybrid"})
         d = tomllib.loads(v.abgleich(verb, {})[0][0]["text"])
-        for schluessel in ("schreiben", "wartung"):
-            with self.assertRaises(komm.KonfigFehler):
-                komm.konfig_aus_dict(dict(d, **{schluessel: True}))
+        self.assertEqual((d["transport"], d["schreiben"], d["wartung"], d["host"]), ("modbus-tcp-register", True, True, "192.0.2.212"))
+        k = komm.konfig_aus_dict(d)
+        self.assertTrue(komm.bus_fuer(k).darf_schreiben)
+
+
+class Stick(socketserver.BaseRequestHandler):
+    """Simulierter Netzwerkstick: liest aus `register`, nimmt FC6 und FC16 an und merkt sich die empfangenen Befehle."""
+
+    def handle(self):
+        kopf = self.request.recv(7)
+        tid, _, laenge, unit = struct.unpack(">HHHB", kopf)
+        pdu = self.request.recv(laenge - 1)
+        fc, start = pdu[0], struct.unpack(">H", pdu[1:3])[0]
+        if fc in (3, 4):
+            n = struct.unpack(">H", pdu[3:5])[0]
+            self.server.gelesen.append((fc, start, n))
+            antwort = bytes([fc, 2 * n]) + b"".join(struct.pack(">H", self.server.register.get(start + i, 0)) for i in range(n))
+        else:
+            self.server.befehle.append((unit, bytes(pdu)))
+            if self.server.ablehnen:
+                antwort = bytes([fc | 0x80, 1])
+            elif fc == 6:
+                self.server.register[start] = struct.unpack(">H", pdu[3:5])[0]
+                antwort = bytes(pdu)
+            else:
+                antwort = bytes(pdu[:5])
+        self.request.sendall(struct.pack(">HHHB", tid, 0, len(antwort) + 1, unit) + antwort)
+
+
+class SchreibenUeberDenStick(unittest.TestCase):
+    def setUp(self):
+        s = socketserver.ThreadingTCPServer(("127.0.0.1", 0), Stick)
+        s.daemon_threads = True
+        s.register, s.befehle, s.gelesen, s.ablehnen = {}, [], [], False
+        threading.Thread(target=s.serve_forever, daemon=True).start()
+        self.addCleanup(lambda: (s.shutdown(), s.server_close()))
+        self.s, self.u = s, Uhr()
+        self.d = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.d, True)
+
+    def bus(self, schreiben=True):
+        return tr.Bus("127.0.0.1", self.s.server_address[1], jetzt=self.u.jetzt, schlaf=self.u.schlaf, schreiben=schreiben)
+
+    def k(self, art, bus):
+        return types.SimpleNamespace(bus=bus, adresse=1, art=art, name=art, daten=self.d, von="test", jetzt=self.u.jetzt, schlaf=self.u.schlaf)
+
+    def test_regel_sendet_denselben_befehl_ohne_adresse_und_pruefsumme(self):
+        for art, wert, rahmen in (("hybrid", -800, telegramme.hybrid_telegramm(1, -800)), ("pro", -400, telegramme.pro_telegramm(1, -400)),
+                                  ("mic", 5, telegramme.mic_telegramm(1, 5))):
+            erg = schreibweg.auftrag("regel", {"wert": wert}, self.k(art, self.bus()))
+            self.assertTrue(erg["ok"], erg)
+            from emm.hersteller.solax import schreibweg as sw
+        lang = sw._fuer_netz(__import__('types').SimpleNamespace(bus=__import__('types').SimpleNamespace(netz=True)), rahmen)
+        self.assertIn((1, lang[1:-2]), self.s.befehle)            # wie über RS485, nur mit längerer Zeitüberwachung
+
+    def test_ohne_freigabe_geht_nichts_raus(self):
+        erg = schreibweg.auftrag("regel", {"wert": -800}, self.k("hybrid", self.bus(schreiben=False)))
+        self.assertFalse(erg["ok"])
+        self.assertEqual(self.s.befehle, [])
+
+    def test_ablehnung_des_geraets_wird_gemeldet(self):
+        self.s.ablehnen = True
+        erg = schreibweg.auftrag("regel", {"wert": -800}, self.k("hybrid", self.bus()))
+        self.assertFalse(erg["ok"])
+        self.assertIn("Ausnahme", erg["fehler"])
+
+    def test_zum_erneuern_reicht_ein_kurzer_abstand(self):
+        b = self.bus()
+        b.lesen(1, 4, 0, 1)
+        schreibweg.auftrag("regel", {"wert": -400}, self.k("pro", b))
+        self.assertEqual([round(x, 3) for x in self.u.pausen], [tr.SCHREIB_ABSTAND_S])
+
+    def test_block_innerhalb_eines_fensters_braucht_keine_eigene_anfrage(self):
+        self.s.register.update({i: i for i in range(20)})
+        b = self.bus()
+        b.planen(1, [(4, 0, 8), (4, 8, 12)])
+        self.assertEqual(b.lesen(1, 4, 2, 3), [2, 3, 4])
+        b.lesen(1, 4, 8, 12)
+        self.assertEqual(self.s.gelesen, [(4, 0, 20)])
+
+    def test_ausfallschutz_wird_ueber_den_stick_nicht_eingeschaltet_aber_ausgeschaltet(self):
+        self.s.register[schreibweg.FUNKTION_LESEN] = schreibweg.FUNKTION_MODBUS
+        erg = schreibweg.auftrag("schutz", {"an": True}, self.k("hybrid", self.bus()))
+        self.assertFalse(erg["ok"])
+        self.assertIn("RS485", erg["fehler"])
+        self.assertEqual(self.s.befehle, [])
+        erg = schreibweg.auftrag("schutz", {"an": False}, self.k("hybrid", self.bus()))
+        self.assertTrue(erg["ok"], erg)
+
+
+class NurEinWegJeGeraet(unittest.TestCase):
+    def setUp(self):
+        self.d = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.d, True)
+
+    def datei(self, name, transport, schreiben=True):
+        with open(os.path.join(self.d, name + ".toml"), "w", encoding="utf-8") as f:
+            f.write('transport = "%s"\nschreiben = %s\nlauf = "x"\n\n[[geraet]]\nname = "pro"\n' % (transport, str(schreiben).lower()))
+
+    def test_bei_zwei_verbindungen_wird_an_keine_gesendet(self):
+        self.datei("solax-tcp-01", "modbus-tcp-register")
+        self.assertEqual(auftragsregler.kommunikator_fuer("pro", self.d), "x")
+        self.datei("von-hand", "rs485", schreiben=False)
+        self.assertIsNone(auftragsregler.kommunikator_fuer("pro", self.d))
+        ok, grund = regler_ampel.bereit("pro", ordner=self.d)
+        self.assertFalse(ok)
+        self.assertIn("zwei Verbindungen", grund)
 
 
 class KonsistenzKenntAlleFelder(unittest.TestCase):
@@ -187,6 +304,27 @@ class WegBeimEinrichten(unittest.TestCase):
         self.assertEqual(self.wr()[0]["transport"]["art"], "modbus-tcp")
         g = next(x for x in gr.geraete(self.d) if x["schluessel"] == "H34TESTSERIE01")
         self.assertEqual(g["genutzt"], {"weg": "modbus-tcp", "adresse": "192.0.2.212"})
+
+
+class HaltenUeberDenStick(unittest.TestCase):
+    """Über den Netzwerkstick wird seltener erneuert, das Gerät wartet dafür länger; über RS485 bleibt alles, wie es ist."""
+
+    def test_rahmen_und_abstand(self):
+        import struct
+        import types
+        from emm.hersteller.solax import schreibweg, telegramme
+        from emm.transport.rs485 import crc16
+        rahmen = telegramme.hybrid_telegramm(1, -500)
+        netz = types.SimpleNamespace(bus=types.SimpleNamespace(netz=True), art="hybrid")
+        kabel = types.SimpleNamespace(bus=types.SimpleNamespace(), art="hybrid")
+        self.assertEqual(schreibweg._fuer_netz(kabel, rahmen), rahmen)
+        neu = schreibweg._fuer_netz(netz, rahmen)
+        regs = struct.unpack(">13H", neu[7:33])
+        self.assertEqual((regs[6], regs[12]), (30, 20))
+        self.assertEqual(regs[:6], struct.unpack(">13H", rahmen[7:33])[:6])
+        self.assertEqual(crc16(neu[:-2]).to_bytes(2, "little"), neu[-2:])
+        self.assertEqual(schreibweg._fuer_netz(netz, telegramme.mic_telegramm(1, 50)), telegramme.mic_telegramm(1, 50))
+        self.assertEqual((schreibweg.halten_s(netz), schreibweg.halten_s(kabel)), (8.0, 2.5))
 
 
 if __name__ == "__main__":

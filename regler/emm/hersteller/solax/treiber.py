@@ -225,10 +225,12 @@ def _messen_wechselrichter(g, jetzt):
         netz1 = b.lesen(a, 4, 0x0082, 6)
     except transport_rs485.BusFehler:
         return Messung(zeit=jetzt, erreichbar=False)
-    try:
-        nenn = float(b.lesen(a, 3, 0x00BA, 1)[0])
-    except transport_rs485.BusFehler:
-        nenn = None
+    nenn = getattr(g, "_nennleistung", None)             # ändert sich nicht: nur einmal lesen
+    if nenn is None:
+        try:
+            nenn = g._nennleistung = float(b.lesen(a, 3, 0x00BA, 1)[0])
+        except transport_rs485.BusFehler:
+            nenn = None
     akku = b1[3] == 1 and b1[0] > 0 and b1[8] > 0
     netz = any(v > 0 for v in spannungen)
     netz_w = float(sum(_s32(netz1[i], netz1[i + 1]) for i in (0, 2, 4))) if netz else None
@@ -259,7 +261,7 @@ def erzeuge(cfg, busse=None, limit_daten=None, modus="auto", komm_ordner=None, k
             if lauf is None and modus == "auftrag":
                 raise ValueError("Kein Kommunikator mit Schreibfreigabe für %s (modus=auftrag)" % g.name)
         if lauf is not None:
-            geraete[g.name] = auftragsregler.geraet_fuer(g, lauf)
+            geraete[g.name] = auftragsregler.geraet_fuer(g, lauf, auftragsregler.ttl_fuer(g.name, komm_ordner or auftragsregler.KOMM_ORDNER))
             continue
         bus = bus or transport_rs485.Bus(g.port, g.baud)
         geraete[g.name] = klassen[g.art](g, bus, limit_daten=limit_daten)

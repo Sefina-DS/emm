@@ -33,6 +33,7 @@ import types
 
 from emm import version
 from emm.betrieb import kommunikator as km
+from emm.betrieb import zaehlerausgang
 from emm.transport import http_rpc
 
 LESE_PFAD = re.compile(r"^/(shelly|rpc/[A-Za-z0-9_]+\.Get[A-Za-z]*)(\?[A-Za-z0-9_=&.-]{0,100})?$")      # nur lesende Abfragen
@@ -46,6 +47,7 @@ class HttpKonfig:
         self.transport, self.treiber, self.out, self.lauf = "http-rpc", treiber, out, lauf
         self.intervall_s, self.timeout_s, self.arbeiter, self.quellen = intervall_s, timeout_s, arbeiter, quellen
         self.schreiben = False                              # Vorgabe: nur Lesen; `schreiben = true` erlaubt Aufträge `schalten`
+        self.zaehlerausgang = False                         # `zaehlerausgang = true`: die Gegenstellen dürfen den Netzwert bei diesem Kommunikator abholen
         self.port, self.baud, self.geraete = "http-rpc", 0, []
         self.daten = os.path.dirname(out.rstrip("/\\")) or out
 
@@ -69,6 +71,9 @@ def konfig_aus_dict(d):
         raise km.KonfigFehler("schreiben muss true oder false sein")
     k = HttpKonfig(treiber, str(d.get("out", km.VORGABE_OUT)), d.get("lauf"), zahlen["intervall_s"], zahlen["timeout_s"], zahlen["arbeiter"], quellen)
     k.schreiben = bool(d.get("schreiben", False))
+    if d.get("zaehlerausgang") is not None and not isinstance(d["zaehlerausgang"], bool):
+        raise km.KonfigFehler("zaehlerausgang muss true oder false sein")
+    k.zaehlerausgang = bool(d.get("zaehlerausgang", False))
     if d.get("daten"):
         k.daten = str(d["daten"])
     return k
@@ -257,7 +262,10 @@ class HttpKommunikator(km.Kommunikator):
 
     def lauf(self):
         pool = concurrent.futures.ThreadPoolExecutor(max_workers=self.k.arbeiter)
+        ausgang = None
         try:
+            if self.k.zaehlerausgang and not self.probe:
+                ausgang = zaehlerausgang.Ausgaenge(self.k.daten)
             if not self.probe:
                 os.makedirs(self.k.out, exist_ok=True)
                 if self.k.lauf:
@@ -267,6 +275,8 @@ class HttpKommunikator(km.Kommunikator):
             faellig = self.jetzt()                          # festes Raster: jede Runde beginnt `intervall_s` nach der vorigen (kein Wegdriften durch Laufzeit und Wartestufen)
             while not self.halt.is_set():
                 self.runde(pool)
+                if ausgang is not None:
+                    ausgang.abgleichen(self.geraete.values())
                 self.nachlauf()
                 self.status_schreiben()
                 if self.probe:
@@ -282,6 +292,8 @@ class HttpKommunikator(km.Kommunikator):
                     self.status_schreiben()
                     self.halt.wait(min(0.1, rest))
         finally:
+            if ausgang is not None:
+                ausgang.schliessen()
             pool.shutdown(wait=True)
 
 

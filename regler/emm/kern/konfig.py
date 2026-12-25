@@ -19,6 +19,14 @@ class GeraetKonfig:
     host: str = ""                 # Dongle (nur Lesen, zum Probieren)
     port: str = ""                 # RS485-Schnittstelle des Pi
     baud: int = 19200              # Hybrid und PRO 19200, MIC 9600 (je 8N1)
+    prozent: bool = False          # Vorgaben als Folger sind Prozent der Nennleistung statt Watt
+    totzeit_s: float = 0.0         # braucht länger als `regel_totzeit_s`, bis eine Vorgabe wirkt
+
+
+def kann_auswahl_fuehren(g):
+    """Ob mit diesem Gerät allein geregelt werden darf: führen braucht einen Akku, und den hat nur der Hybrid. Ohne so eines wartet der Regler; sonst fände er
+    keinen Führer, ginge in den Notzustand und führe alle ausgewählten Geräte herunter."""
+    return g.kann_hauptregler and g.art == "hybrid"
 
 
 @dataclass(frozen=True)

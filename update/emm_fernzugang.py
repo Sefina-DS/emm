@@ -326,6 +326,9 @@ class Fernzugang:
         if not self._aktiv():
             self._setze("ausgeschaltet", "Der Fernzugang ist ausgeschaltet. Niemand kann sich verbinden.", **gemeinsam)
             return
+        rc, aus = self.run(["wg", "show", fz.SCHNITTSTELLE, "listen-port"])
+        if rc == 0 and aus.strip().isdigit():
+            gemeinsam["wg_port"] = int(aus.strip())                # für die Portübersicht der Oberfläche
         rc, aus = self.run(["wg", "show", fz.SCHNITTSTELLE, "latest-handshakes"])
         alter = None
         for z in aus.splitlines():

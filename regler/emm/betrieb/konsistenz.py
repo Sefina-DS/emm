@@ -19,7 +19,7 @@ import tomllib
 KONFIG_DIR = "/etc/emm/kommunikator"
 KOMM_PRAEFIX = "emm-kommunikator@"
 
-OBEN = {"transport", "port", "baud", "out", "lauf", "schreiben", "daten", "geraet", "treiber", "intervall_s", "timeout_s", "arbeiter", "quellen",
+OBEN = {"zaehlerausgang", "transport", "port", "baud", "out", "lauf", "schreiben", "daten", "geraet", "treiber", "intervall_s", "timeout_s", "arbeiter", "quellen",
         "wartung", "beobachten", "host", "anfrage_pause_s"}
 GERAET = {"name", "adresse", "profil", "intervall_s", "pause_s", "treiber", "art", "langsam_ab"}
 QUELLEN = {"lasten", "anlage", "nur"}

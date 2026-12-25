@@ -44,6 +44,11 @@ class Auswahl(Basis):
             self.t[0] += 5
         self.assertEqual((s["dienst"], self.e), ("wartet", []))
 
+    def test_ohne_akku_geraet_fuehrt_nichts(self):
+        from emm.kern import konfig
+        g = {x.name: x for x in konfig.vorgabe().geraete}
+        self.assertEqual([n for n in ("hybrid", "pro", "mic") if konfig.kann_auswahl_fuehren(g[n])], ["hybrid"])
+
     def test_speichern_erhaelt_das_jeweils_andere(self):
         rd.speichern_wahl(self.d, ["pro", "pro"])
         rd.speichern(self.d, True)
@@ -54,10 +59,10 @@ class Auswahl(Basis):
 
 
 class Freigabe(unittest.TestCase):
-    def test_nur_rs485_verbindungen_der_auswahl(self):
+    def test_nur_verbindungen_der_auswahl(self):
         v = [{"geraete": [{"name": "hybrid"}], "schreiben": False}, {"geraete": [{"name": "pro"}], "schreiben": False},
              {"geraete": [{"name": "hybrid"}], "schreiben": False, "host": "192.0.2.10"}]
-        self.assertEqual([x["schreiben"] for x in verbindungen.mit_freigabe(v, {"hybrid"})], [True, False, False])
+        self.assertEqual([x["schreiben"] for x in verbindungen.mit_freigabe(v, {"hybrid"})], [True, False, True])
 
 
 class Ampel(unittest.TestCase):

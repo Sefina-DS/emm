@@ -1,11 +1,12 @@
 """Was der Betreiber rund um die Netzbegrenzung jetzt wissen muss, als kurze Sätze für die Oberfläche. Nur lesen.
 Stufen: „stoerung“ (etwas geht nicht), „hinweis“ (läuft wie vorgesehen, aber gerade wichtig)."""
 import datetime
+import glob
 import json
 import os
 import time
 
-from emm.kern import eebus_konfig, lastautomatik, netzgrenze, netzprobe, netzschalten
+from emm.kern import akkuwerte, eebus_konfig, lastautomatik, netzgrenze, netzprobe, netzschalten
 
 SEIT_FEHLSCHLAG_S = 3600.0
 
@@ -73,4 +74,10 @@ def aktuell(daten, t=None):
     for name, x in sorted(fehl.items()):
         if not x.get("ok"):
             melde("stoerung", "%s ließ sich um %s nicht %s." % (name, _uhr(x["t"]), "ausschalten" if x["art"] == "AUS" else "wieder einschalten"))
+    for pfad in sorted(glob.glob(os.path.join(glob.escape(daten), "bericht", "meldungen_*.json"))):      # Überwachungen der Geräte-Dienste
+        d = _lies(daten, "bericht", os.path.basename(pfad))
+        if t - d.get("t", 0) <= 180:
+            erg.extend(m for m in d.get("meldungen") or [] if isinstance(m, dict) and m.get("text"))
+    for text in akkuwerte.hinweise(daten, t):
+        melde("hinweis", text)
     return erg
