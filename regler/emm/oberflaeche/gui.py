@@ -51,7 +51,7 @@ from emm.kern import stammdaten
 from emm.kern import einspeisung
 from emm.kern import netzschalten
 from emm.kern import netzprobe
-from emm.kern import akkuwerte, netzleistung, ports, stoerungen
+from emm.kern import akkupflege, akkuwerte, netzleistung, ports, stoerungen
 from emm.kern import lasttreiber
 from emm.kern import lasten
 from emm.kern import modell
@@ -803,7 +803,7 @@ def jetzt(daten):
     h_aus = not online["hybrid"]
     ohne_hybrid = bool(getattr(m, "ohne_hybrid", False))             # Zeitachse nur aus den Zählerwerten: die Anlage hat keinen Hybrid, also auch keine Anzeige dafür
     return {
-        "zeit": time.time(), "fluss": p, "alter_hybrid_s": round(alter), "netzquelle": netzquelle, "akku": dict(_akku_gx_info(_akku_info(daten, m, h_aus), akkus_gx), ladegrenzen=_ladegrenzen(daten, akkus_gx), hinweise=akkuwerte.hinweise(daten), details=akkuwerte.details(daten)),
+        "zeit": time.time(), "fluss": p, "alter_hybrid_s": round(alter), "netzquelle": netzquelle, "akku": dict(_akku_gx_info(_akku_info(daten, m, h_aus), akkus_gx), ladegrenzen=_ladegrenzen(daten, akkus_gx), hinweise=akkuwerte.hinweise(daten), details=akkuwerte.details(daten), pflege=akkupflege.zeichen(daten, time.time())),
         "geraete": {
             **({} if ohne_hybrid else {"hybrid": {"ok": online["hybrid"], "runmode": None if h_aus else m.runmode, "fehler": None if h_aus else m.fehler, "leistung_w": p["hybrid"],
                                                   "soc": p["soc"], "pv_w": None if h_aus else round(m.pv_w), "akku_w": p["akku"]}}),
@@ -976,6 +976,7 @@ def _stat_geraete(daten):
         arten = list(modell.arten_der_anlage(None))
     if "shelly" in arten:
         arten.remove("shelly")                      # Balkon-PV am Shelly gehört nicht zu den Pflicht-Aufzeichnungen (fehlt es, gilt 0 W)
+    arten = [w.GEMESSENE_ERZEUGER.get(a, a) for a in arten]   # die Aufzeichnung heißt nicht immer wie die Geräteart (WLAN-Stick: `wlanstick_…`)
     if w.netzquelle(daten) == "extern":
         arten.append("zaehler")
     return tuple(arten)
@@ -1286,7 +1287,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
                     ek = erzeuger.kandidaten(self.daten)
                 except Exception:
                     ek = []
-                self._senden(200, "application/json", json.dumps({"anlage": a_daten, "suche": anlage.suche_status(self.daten), "akkuregeln": akkupuffer.lade(self.daten),
+                self._senden(200, "application/json", json.dumps({"anlage": a_daten, "suche": anlage.suche_status(self.daten), "akkuregeln": akkupuffer.lade(self.daten), "akkupflege": akkupflege.anzeige(self.daten, time.time()),
                                                                    "zusammenfassung": anlage.zusammenfassung(self.daten), "adapter": adapter_liste, "netzzaehler": nz,
                                                                    "erzeuger_kandidaten": ek, "lasten_suche_laeuft": bool(lasten.suche_status(self.daten).get("laeuft")),
                                                                    "modbus_suche": modbus_suche.suche_status(), "dienste": dienste_abgleich(self.daten)}))
@@ -1441,6 +1442,18 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 self._senden(200, "application/json", json.dumps({"ok": all(v == "ok" for v in erg.values()), "ergebnis": erg}))
             elif pfad == "/api/einstellungen/anlage":
                 anlage.anlage_speichern(self.daten, d.get("breite"), d.get("laenge"), d.get("kapazitaet_kwh"))
+                self._senden(200, "application/json", json.dumps({"ok": True}))
+            elif pfad == "/api/einstellungen/akkupflege/jetzt":
+                try:
+                    akkupflege.auftrag(self.daten, d.get("an"), time.time(), d.get("art", "netz"))
+                except ValueError as e:
+                    return self._senden(400, "application/json", json.dumps({"fehler": str(e)}))
+                self._senden(200, "application/json", json.dumps({"ok": True}))
+            elif pfad == "/api/einstellungen/akkupflege":
+                try:
+                    akkupflege.einstellungen_speichern(self.daten, d)
+                except ValueError as e:
+                    return self._senden(400, "application/json", json.dumps({"fehler": str(e)}))
                 self._senden(200, "application/json", json.dumps({"ok": True}))
             elif pfad == "/api/einstellungen/akkuregeln":
                 try:

@@ -1,4 +1,5 @@
-"""Kommunikator für Modbus-TCP-Zähler im Heimnetz (zum Beispiel Carlo Gavazzi EM24): ein Dienst für alle Geräte der Familie, NUR LESEN.
+"""Kommunikator für Modbus-TCP-Zähler im Heimnetz (zum Beispiel Carlo Gavazzi EM24): ein Dienst für alle Geräte der Familie. Er liest; geschrieben wird nur für die
+Akkupflege (regelmäßiges Vollladen, ab Werk aus) über den Ladeschalter des Treibers.
 
 Wie der HTTP-Kommunikator (`kommunikator_http.py`): jedes Gerät hat seine eigene Verbindung, ein Pool von Fäden liest die Geräte gleichzeitig, Status und Zeilenschreiben sind dieselben
 (die Klasse erbt sie). Es gibt keine Aufträge außer dem Lesen aus der Geräteliste; jede schreibende Art wird abgelehnt, der Transport kennt keine Schreibfunktion.
@@ -18,7 +19,7 @@ import signal
 import time
 import tomllib
 
-from emm.kern import akkuwerte
+from emm.kern import akkupflege, akkuwerte
 from emm.betrieb import kommunikator as km
 from emm.betrieb import kommunikator_http as kh
 
@@ -105,6 +106,11 @@ class ModbusKommunikator(kh.HttpKommunikator):
                     akkuwerte.merke(os.path.dirname(os.path.abspath(self.k.out)), akkus, t)
                 except OSError as e:
                     print("Akkuwerte nicht speicherbar: %s" % e, flush=True)
+        if not self.probe and hasattr(self.modul, "ladeschalter"):
+            try:
+                self._akkupflege([(g, e) for g, (e, _) in ergebnisse if g["art"] == art_akku], t)
+            except Exception as e:           # die Pflege darf das Lesen nie anhalten
+                print("Akkupflege: %s: %s" % (type(e).__name__, e), flush=True)
         for z in zeilen:
             if self.probe:
                 self.letzte_zeilen.append(z)
@@ -113,6 +119,18 @@ class ModbusKommunikator(kh.HttpKommunikator):
                 with open(datei, "a", encoding="utf-8") as f:
                     f.write(json.dumps(z, ensure_ascii=False) + "\n")
         return zeilen[0] if zeilen else None
+
+    def _akkupflege(self, paare, jetzt):
+        """Die Regeln stehen in `kern.akkupflege`, der Schalter kommt vom Treiber."""
+        daten = os.path.dirname(os.path.abspath(self.k.out))
+        akkus = []
+        for g, e in paare:
+            schalter = self.modul.ladeschalter(g, self.k.timeout_s)
+            grenzen = schalter.grenzen() if schalter is not None and "fehler" not in e else {}
+            akkus.append({"schluessel": g["schluessel"], "name": g["name"], "gruppe": "%s:%s" % (g["ip"], g["port"]), "werte": e, "grenzen": grenzen,
+                          "schalter": schalter, "zugang": self.modul.zugang(g)})
+        if akkus or os.path.exists(os.path.join(daten, "bericht", "akkupflege.json")):
+            akkupflege.runde(daten, akkus, jetzt, lambda z: self.modul.ladeschalter(z, self.k.timeout_s), lambda s: print(s, flush=True))
 
     def _ausfuehren(self, kennung, a, quelle="auftraege"):
         return {"ok": False, "fehler": "diese Verbindung nimmt keine Aufträge an (nur Lesen nach Geräteliste)"}, None

@@ -6,7 +6,7 @@ import json
 import os
 import time
 
-from emm.kern import akkuwerte, eebus_konfig, lastautomatik, netzgrenze, netzprobe, netzschalten
+from emm.kern import akkupflege, akkuwerte, eebus_konfig, lastautomatik, netzgrenze, netzprobe, netzschalten
 
 SEIT_FEHLSCHLAG_S = 3600.0
 
@@ -78,6 +78,21 @@ def aktuell(daten, t=None):
         d = _lies(daten, "bericht", os.path.basename(pfad))
         if t - d.get("t", 0) <= 180:
             erg.extend(m for m in d.get("meldungen") or [] if isinstance(m, dict) and m.get("text"))
-    for text in akkuwerte.hinweise(daten, t):
+    pflege = akkupflege.zeichen(daten, t)
+    knopf = "start" if pflege["schaltbar"] and not (pflege["laedt"] or pflege["von_hand"]) else None
+    for text in akkuwerte.hinweise(daten, t):                                          # steht zusätzlich am Akku selbst (Übersicht)
         melde("hinweis", text)
+        if knopf and "vollladen" in text:
+            erg[-1]["vollladen"], erg[-1]["sonne"], knopf = knopf, pflege["sperrbar"], None
+    if pflege["laedt"]:
+        melde("hinweis", "Akkupflege: Der Akku wird aus dem Netz ganz vollgeladen.")
+    elif pflege["gesperrt_bis"]:
+        melde("hinweis", "Akkupflege: Entladen gesperrt. Die Sonne hat bis %s Zeit, den Akku vollzumachen, sonst lädt EMM aus dem Netz."
+              % datetime.datetime.fromtimestamp(pflege["gesperrt_bis"]).strftime("%d.%m. %H:%M"))
+    if pflege["von_hand"]:
+        if not (pflege["laedt"] or pflege["gesperrt_bis"]):
+            melde("hinweis", "Akkupflege: Vollladen angefordert.")
+        erg[-1]["vollladen"] = "stopp"
+    if pflege["abgebrochen"]:
+        melde("hinweis", "Akkupflege: Vollladen abgebrochen (%s)." % pflege["abgebrochen"])
     return erg

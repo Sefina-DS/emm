@@ -10,6 +10,12 @@ EMM ist ein Energiemanagement für Photovoltaik-Anlagen mit oder ohne Speicher. 
 
 *Alle Bilder zeigen eine erfundene Beispielanlage.*
 
+## EMM achtet auf die Gesundheit deines Akkus
+
+Ein LiFePO4-Akku, der wochenlang nie ganz voll wird, kann seine Zellen nicht angleichen, und der angezeigte Ladestand läuft davon. **Akkupflege** merkt sich, wann der Akku zuletzt voll war, gemessen an Spannung und Strom statt an Prozenten. Ist er überfällig (Vorgabe 30 Tage), lädt EMM ihn ganz voll und stellt danach alles so zurück, wie es war. In der Woche vor der Fälligkeit wird der Akku nicht entladen, damit zuerst die Sonne die Chance hat; erst danach hilft das Netz.
+
+Stand: ab Werk aus, bisher nur für Akkus hinter einem Victron GX. Ladebefehl und Entladesperre sind an einer Anlage geprüft, der selbsttätige Ablauf noch nicht. Zum Vollladen wird auch Strom aus dem Netz genommen.
+
 ## Was EMM heute kann
 
 - **Übersicht:** Stromfluss zwischen Erzeugung, Haus, Netz, Akku und geschalteten Lasten, dazu die Statistik für Tag, Woche, Monat und Jahr.

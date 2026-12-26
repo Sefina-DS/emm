@@ -52,6 +52,7 @@ Nur zum Messen: Shelly Plus PM Mini und PM Mini Gen3 (*ungeprüft*).
 | Gerät | Weg | Lesen | Schreiben |
 |---|---|---|---|
 | Victron GX (Cerbo, Venus OS): Batterie, Multi, AC-Last, Temperatur | Modbus TCP | **ja** | – |
+| Victron GX: Akku regelmäßig vollladen (Akkupflege: Betriebsart „Akkus geladen halten“, Entladesperre) | Modbus TCP, schreibt nur diese beiden Schalter | **ja** | Ladebefehl und Entladesperre geprüft, selbsttätiger Ablauf noch nicht; ab Werk aus |
 | Victron GX: installierte Kapazität, Zellspannungen und Temperaturen eines LiFePO4-Akkus | MQTT (auf dem GX eingeschaltet) | **ja** | – |
 
 ## Netzbetreiber

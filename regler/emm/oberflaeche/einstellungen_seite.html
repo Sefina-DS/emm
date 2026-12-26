@@ -119,6 +119,19 @@ a.knopf { background: var(--karte); color: var(--haus); border: 1px solid var(--
     <p class="leise">Ab Werk aus. Erlaubt heißt: Kommt mittags voraussichtlich mehr, als Haus, Einspeisegrenze und Akku aufnehmen, darf vorher im Akku Platz geschaffen werden. Zurzeit wird das nur gerechnet, an den Wechselrichter wird nichts gesendet.</p>
     <p id="ar-meldung" class="leise"></p>
   </section>
+  <section class="karte" id="karte-akkupflege" aria-label="Akkupflege" style="display:none">
+    <h2>Akkupflege</h2>
+    <div id="ap-wahl">
+    <div class="zeile">
+      <div class="feld"><label for="ap-aktiv"><input id="ap-aktiv" type="checkbox"> Akku regelmäßig vollladen</label></div>
+      <div class="feld"><label for="ap-tage">Spätestens alle (Tage)</label><input id="ap-tage" type="number" step="1" min="7" max="180"></div>
+      <div><button id="ap-speichern" class="haupt" type="button">Speichern</button> <button id="ap-jetzt" type="button">Direkt vollladen</button> <button id="ap-sonne" type="button" hidden>Über die Sonne (1 Woche)</button></div>
+    </div>
+    <p class="leise">Ab Werk aus. Damit kann das BMS die Zellen angleichen und den Ladestand richtigstellen. War der Akku so lange nicht voll, lädt EMM ihn ganz voll, auch aus dem Netz, und stellt danach zurück. Ist noch keine Vollladung bekannt, beginnt die erste sofort.</p>
+    </div>
+    <div id="ap-stand" class="leise"></div>
+    <p id="ap-meldung" class="leise"></p>
+  </section>
 </div>
 
 <div id="panel-geraete" style="display:none">
@@ -1055,11 +1068,51 @@ a.knopf { background: var(--karte); color: var(--haus); border: 1px solid var(--
     });
   }
 
+  var ersteAkkupflege = true;
+  function zeigeAkkupflege(p) {
+    if (!p) return;
+    var schalten = p.aktiv || p.akkus.some(function (a) { return a.schaltbar; });
+    var bms = p.laut_ladestand;
+    document.getElementById("ap-sonne").hidden = !p.sperrbar;
+    document.getElementById("karte-akkupflege").style.display = schalten || bms ? "" : "none";
+    document.getElementById("ap-wahl").style.display = schalten ? "" : "none";
+    if (ersteAkkupflege) {
+      ersteAkkupflege = false;
+      document.getElementById("ap-aktiv").checked = p.aktiv;
+      document.getElementById("ap-tage").value = p.tage;
+    }
+    var stand = document.getElementById("ap-stand");
+    stand.textContent = "";
+    function wann(ts) { return new Date(ts * 1000).toLocaleString("de-DE", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" }); }
+    p.akkus.forEach(function (a) {
+      var text = a.name + ": " + (a.zuletzt_voll ? "zuletzt voll am " + wann(a.zuletzt_voll) : "noch keine Vollladung bekannt");
+      if (a.laedt_seit) text += ", lädt seit " + wann(a.laedt_seit);
+      else if (a.gesperrt_bis) text += ". Abgebrochen (" + a.letzter_grund + "), nächster Versuch ab " + wann(a.gesperrt_bis);
+      stand.appendChild(el("div", text));
+    });
+    if (bms) stand.appendChild(el("div", "Ladestand zuletzt 100 %: " + (bms.zuletzt ? wann(bms.zuletzt) : "seit dem " + new Date(bms.seit_tag).toLocaleDateString("de-DE") + " nicht") + " (laut BMS, ausgewertet bis gestern)."));
+  }
+  function apStarten(art, frage) {
+    if (!confirm(frage)) return;
+    api("/api/einstellungen/akkupflege/jetzt", { an: true, art: art }).then(function (r) {
+      var m = document.getElementById("ap-meldung"); m.className = r.fehler ? "fehler-text" : "ok-text"; m.textContent = r.fehler || "Angefordert. Beenden kannst du es oben im Hinweisbalken.";
+      if (window.emmLeisteNeuLaden) window.emmLeisteNeuLaden();
+    });
+  }
+  document.getElementById("ap-jetzt").onclick = function () { apStarten("netz", "Den Akku jetzt ganz vollladen? Dafür wird auch Strom aus dem Netz genommen, das kann viele Stunden dauern."); };
+  document.getElementById("ap-sonne").onclick = function () { apStarten("sonne", "Eine Woche lang nicht entladen, nur die Sonne lädt. Ist der Akku dann nicht voll, lädt EMM aus dem Netz. Starten?"); };
+  document.getElementById("ap-speichern").onclick = function () {
+    api("/api/einstellungen/akkupflege", { aktiv: document.getElementById("ap-aktiv").checked, tage: parseInt(document.getElementById("ap-tage").value, 10) }).then(function (r) {
+      var m = document.getElementById("ap-meldung"); m.className = r.fehler ? "fehler-text" : "ok-text"; m.textContent = r.fehler || "gespeichert";
+    });
+  };
+
   var ersteAnlage = true;
   function laden(neuZeichnen) {
     api("/api/einstellungen").then(function (d) {
       if (!d.anlage) return;
       zeigeNetzzaehler(d);
+      zeigeAkkupflege(d.akkupflege);
       var aktiv = document.activeElement && document.activeElement.closest && document.activeElement.closest("#wr-liste, .zeile");
       if (neuZeichnen === true || !letzteDaten) zeigeWechselrichter(d);
       if (ersteAnlage) {

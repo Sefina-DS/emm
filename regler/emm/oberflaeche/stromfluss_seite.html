@@ -72,6 +72,8 @@ button:hover{border-color:#3a4a5e}
 .n.klick:focus-visible{outline:none}
 .warn{position:absolute;top:-6px;right:-6px;width:30px;height:30px;border-radius:50%;background:var(--warn);color:#fff;font-weight:800;font-size:19px;line-height:30px;text-align:center;box-shadow:0 0 14px rgba(240,96,96,.7);display:none}
 .n.hatproblem .warn{display:block}
+.pflege{position:absolute;top:-6px;left:-6px;width:30px;height:30px;border-radius:50%;background:var(--karte);border:2px solid var(--pv);color:var(--pv);display:flex;align-items:center;justify-content:center}
+.pflege[hidden]{display:none}.pflege svg{width:18px!important;height:18px!important;stroke:currentColor!important}
 dialog.fenster{background:var(--karte);color:#e8edf3;border:1px solid var(--linie);border-radius:16px;padding:0;width:min(92vw,440px);max-height:86vh;overflow:auto}
 dialog.fenster::backdrop{background:rgba(3,6,12,.65)}
 .fenster .kopf{display:flex;justify-content:space-between;align-items:flex-start;gap:12px;padding:16px 18px 10px}
@@ -117,7 +119,7 @@ dialog.fenster::backdrop{background:rgba(3,6,12,.65)}
    <div class="v" id="vH">–</div><div class="t">Haus</div>
   </div>
   <div class="n klick" id="nA" role="button" tabindex="0" aria-haspopup="dialog" aria-label="Akku: Details anzeigen" style="left:200px;top:220px;--c:#4da3ff;--g:rgba(77,163,255,.35)">
-   <div class="c"><svg viewBox="0 0 40 40"><rect x="7" y="13" width="24" height="15" rx="3"/><path d="M33 18v5"/><path d="M13 17v7M18 17v7"/></svg><span class="warn" role="img" aria-label="Achtung, Problem beim Akku">!</span></div>
+   <div class="c"><svg viewBox="0 0 40 40"><rect x="7" y="13" width="24" height="15" rx="3"/><path d="M33 18v5"/><path d="M13 17v7M18 17v7"/></svg><span class="warn" role="img" aria-label="Achtung, Problem beim Akku">!</span><span class="pflege" id="ap-zeichen" role="img" hidden></span></div>
    <div class="v" id="vA">–</div><div class="t" id="tA">Akku</div>
    <div class="bar"><i id="soc"></i></div>
   </div>
@@ -313,10 +315,26 @@ function akkuProbleme(d) {
   }
   return p;
 }
+function pflegeText(p) {                               // was die Akkupflege gerade tut, in einem Satz
+  if (!p) return '';
+  if (p.laedt) return 'Akkupflege: der Akku wird aus dem Netz ganz vollgeladen.';
+  if (p.gesperrt_bis) return 'Akkupflege: Entladen gesperrt. Die Sonne hat bis ' + new Date(p.gesperrt_bis * 1000).toLocaleDateString('de-DE', {weekday: 'long', day: '2-digit', month: '2-digit'}) + ' Zeit, sonst lädt EMM aus dem Netz.';
+  return '';
+}
+function pflegeZeichnen(p) {
+  const z = $('ap-zeichen'), text = pflegeText(p);
+  z.hidden = !text;
+  if (!text) return;
+  z.innerHTML = p.laedt ? '<svg viewBox="0 0 24 24"><path d="M13 3 5 14h6l-1 7 8-11h-6z"/></svg>' : '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/><path d="M6.3 17.7 17.7 6.3"/></svg>';
+  z.title = text;
+  z.setAttribute('aria-label', text);
+}
 function akkuAktualisieren() {
-  const p = akkuProbleme(solar.jetzt);
-  $('nA').classList.toggle('hatproblem', p.length > 0);
-  $('nA').setAttribute('aria-label', 'Akku: Details anzeigen' + (p.length ? '. Achtung: ' + p.join(', ') : ''));
+  const p = akkuProbleme(solar.jetzt), a = (solar.jetzt || {}).akku || {}, pf = a.pflege || {};
+  const hinweise = (a.hinweise || []).concat(pf.abgebrochen ? ['Vollladen abgebrochen: ' + pf.abgebrochen] : []);
+  pflegeZeichnen(a.pflege);
+  $('nA').classList.toggle('hatproblem', p.length + hinweise.length > 0);
+  $('nA').setAttribute('aria-label', 'Akku: Details anzeigen' + (p.length + hinweise.length ? '. Achtung: ' + p.concat(hinweise).join(', ') : ''));
   if ($('akku-dlg').open) akkuFenster(p);
 }
 function zeileKV(l, name, wert, unter, klasse) {
@@ -335,6 +353,8 @@ function akkuFenster(probleme) {
   if (probleme.length) probleme.forEach(t => zeileKV(l, '⚠ ' + t, '', '', 'bad'));
   else if (!(a.hinweise || []).length) zeileKV(l, 'Zustand', 'in Ordnung', '✓ Keine Störung gemeldet', 'ok');
   (a.hinweise || []).forEach(t => zeileKV(l, '⚠ ' + t, '', '', 'bad'));
+  if (pflegeText(a.pflege)) zeileKV(l, pflegeText(a.pflege), '', '');
+  if (a.pflege && a.pflege.abgebrochen) zeileKV(l, '⚠ Vollladen abgebrochen: ' + a.pflege.abgebrochen, '', '', 'bad');
   akkuDetails(a.details || []);
   const gespeichert = soc != null && kap ? soc / 100 * kap : null;
   zeileKV(l, 'Ladestand', soc == null ? '–' : Math.round(soc) + ' %',

@@ -62,6 +62,19 @@ def _akkus(anlage_pfad):
     return erg
 
 
+def zugang(g):
+    """Was für den Ladeschalter eines Akkus gemerkt werden muss (überlebt einen Neustart)."""
+    return {k: g.get(k) for k in ("ip", "port", "unit", "treiber", "art")}
+
+
+def ladeschalter(g, timeout=2.0):
+    """Ladeschalter der Akkupflege für dieses Gerät oder `None`, wenn es so nicht laden kann."""
+    if g.get("art") == ART_AKKU and g.get("treiber") == "victron-gx":
+        from emm.hersteller.victron import laden
+        return laden.Ladeschalter(g["ip"], g["port"], g["unit"], timeout)
+    return None
+
+
 def lese(g, timeout):
     """Ein Lesevorgang (Verbindung je Vorgang); Rohwerte. Mit `treiber` = `victron-gx` ist das Gerät ein Netzzähler oder ein PV-Wechselrichter hinter einem Victron GX."""
     if g.get("treiber") == "victron-gx":

@@ -62,6 +62,22 @@
       var p = el("div", m.text);
       p.style.cssText = "padding:8px 14px;font-size:.92rem;border-bottom:1px solid var(--linie,#e1e6ed);background:var(--karte,#fff);color:inherit;border-left:6px solid " +
         (m.stufe === "stoerung" ? "var(--warn,#dc2626)" : "#d97706");
+      if (m.vollladen && !document.documentElement.classList.contains("emm-gast")) {   // Laden nur für Angemeldete
+        var knopf = function (text, daten, frage) {
+          var b = el("button", text); b.type = "button";
+          b.style.cssText = "margin-left:12px;font:inherit;padding:3px 10px;border:1px solid var(--haus,#3b82f6);color:var(--haus,#3b82f6);border-radius:8px;background:transparent;cursor:pointer";
+          b.onclick = function () {
+            if (frage && !confirm(frage)) return;
+            b.disabled = true;
+            post("/api/einstellungen/akkupflege/jetzt", daten).then(function (r) { if (r.fehler) alert(r.fehler); netzLaden(); });
+          };
+          p.appendChild(b);
+        };
+        if (m.vollladen === "start") {
+          if (m.sonne) knopf("Über die Sonne (1 Woche)", { an: true, art: "sonne" }, "Eine Woche lang nicht entladen, nur die Sonne lädt. Ist der Akku dann nicht voll, lädt EMM aus dem Netz. Starten?");
+          knopf("Direkt vollladen", { an: true, art: "netz" }, "Den Akku jetzt ganz vollladen? Dafür wird auch Strom aus dem Netz genommen, das kann viele Stunden dauern.");
+        } else knopf("Vollladen beenden", { an: false });
+      }
       NETZ.appendChild(p);
     });
     document.body.insertBefore(NETZ, document.body.firstChild);

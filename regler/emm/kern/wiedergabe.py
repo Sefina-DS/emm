@@ -670,6 +670,26 @@ def lade_tag(basis, tag, konfig=None, ab=None, tail=None):
     return v
 
 
+def _ab_stand(pfad, off):
+    """(neue Bytes ab `off`, neuer Stand, kleiner geworden) einer Tagesdatei. Nach Mitternacht liegt sie gepackt als `.gz` vor; der Stand zählt dann in
+    entpackten Bytes. None, wenn es sie nicht gibt."""
+    if not os.path.exists(pfad) and os.path.exists(pfad + ".gz"):
+        with gzip.open(pfad + ".gz", "rb") as f:
+            f.seek(off)
+            daten = f.read()
+        return daten, off + len(daten), False
+    try:
+        groesse = os.path.getsize(pfad)
+    except OSError:
+        return None
+    if groesse < off:
+        return b"", 0, True
+    with open(pfad, "rb") as f:
+        f.seek(off)
+        daten = f.read()
+    return daten, off + len(daten), False
+
+
 class TagesLeser:
     """Liest den laufenden Tag für die Oberfläche fortlaufend und sparsam: Das Hybrid-Protokoll (heute rund 30 MB) wird nur ab dem letzten Stand
     gelesen, die Messungen werden sofort verdichtet (keine Rohregister im Speicher), vom Mitschnitt wird nur der Zähler gebraucht und abgeschlossene
@@ -866,16 +886,13 @@ class TagesLeser:
         neue = False
         for datei, st in self._sh["dateien"].items():
             pfad = os.path.join(self.basis, "poll", "%s_%s.jsonl" % (datei, self.tag))
-            try:
-                groesse = os.path.getsize(pfad)
-            except OSError:
+            teil = _ab_stand(pfad, st["off"])
+            if teil is None:
                 continue
-            if groesse < st["off"]:                              # Datei kleiner geworden: alles neu lesen
+            if teil[2]:                                          # Datei kleiner geworden: alles neu lesen
                 self._sh = self._neuer_stand(vz)
                 return self._shelly_lesen()
-            with open(pfad, "rb") as f:
-                f.seek(st["off"])
-                daten = st["rest"] + f.read()
+            daten = st["rest"] + teil[0]
             ende = daten.rfind(b"\n")
             if ende >= 0:
                 zeilen = _erzeuger_roh_aus_zeilen(daten[:ende + 1].decode("utf-8", "replace").splitlines(), vz)
@@ -885,7 +902,7 @@ class TagesLeser:
                 st["rest"] = daten[ende + 1:]
             else:
                 st["rest"] = daten
-            st["off"] = groesse
+            st["off"] = teil[1]
         if neue:
             self._sh["roh"].sort(key=lambda x: x[0])
         self.v.shelly_ac = erzeuger_summe(self._sh["roh"], vz)
@@ -894,23 +911,21 @@ class TagesLeser:
     def _akku_lesen(self):
         """Akkus hinter einem Gateway aus `poll/akku_<Tag>.jsonl` nur ab dem letzten Byte-Stand."""
         pfad = os.path.join(self.basis, "poll", "akku_%s.jsonl" % self.tag)
-        try:
-            groesse = os.path.getsize(pfad)
-        except OSError:
+        teil = _ab_stand(pfad, self._ak["off"])
+        if teil is None:
             return
-        if groesse < self._ak["off"]:                            # Datei kleiner geworden: alles neu lesen
+        if teil[2]:                                              # Datei kleiner geworden: alles neu lesen
             self._ak = {"off": 0, "rest": b""}
             self.v.akku_gx = {}
-        with open(pfad, "rb") as f:
-            f.seek(self._ak["off"])
-            daten = self._ak["rest"] + f.read()
+            teil = _ab_stand(pfad, 0)
+        daten = self._ak["rest"] + teil[0]
         ende = daten.rfind(b"\n")
         if ende >= 0:
             _akku_einsortieren(self.v.akku_gx, _akku_aus_zeilen(daten[:ende + 1].decode("utf-8", "replace").splitlines()))
             self._ak["rest"] = daten[ende + 1:]
         else:
             self._ak["rest"] = daten
-        self._ak["off"] = groesse
+        self._ak["off"] = teil[1]
 
     def aktualisieren(self):
         """Liest nach, was seit dem letzten Aufruf dazugekommen ist, und gibt die (gemeinsam genutzten) Verläufe des Tages zurück."""
