@@ -12,6 +12,7 @@ import json
 import math
 import os
 import struct
+from emm.kern import speicherorte
 
 UNTEN_V = 207.0           # 230 V minus 10 %
 OBEN_V = 253.0            # 230 V plus 10 %
@@ -129,7 +130,7 @@ class SpannungsLeser:
                 "bezug_phase_kwh": [round(y - x, 3) for x, y in zip(a["bezug_phase_kwh"], b["bezug_phase_kwh"])]}
 
     def aktualisieren(self):
-        for pfad in sorted(glob.glob(os.path.join(self.basis, "poll", "zaehler_%s.jsonl*" % self.tag))):
+        for pfad in speicherorte.dateien(self.basis, "zaehler", self.tag):
             if pfad.endswith(".gz"):
                 if pfad not in self._gz:
                     with gzip.open(pfad, "rt", encoding="utf-8", errors="replace") as f:

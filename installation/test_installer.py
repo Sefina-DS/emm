@@ -238,26 +238,16 @@ class Installer(unittest.TestCase):
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
         self.assertFalse(os.path.exists(self.p("etc/modprobe.d/emm-wlan-region.conf")))
 
-    def test_datentraeger_per_uuid_mit_bind_mount_fuer_var_log(self):
+    def test_daten_bleiben_auf_dem_systemlaufwerk_auch_mit_datentraeger(self):
         self.export()
-        r = self.lauf(DATENTRAEGER="UUID=1234-ABCD", DATENTRAEGER_DATEISYSTEM="ext4")
+        r = self.lauf(DATENTRAEGER="/dev/sda1")
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
-        fstab = lies(self.p("etc/fstab")).splitlines()
-        self.assertIn("UUID=1234-ABCD /mnt/emmdata ext4 defaults,nofail 0 2", fstab)
-        self.assertIn("/mnt/emmdata/var-log /var/log none bind,nofail 0 0", fstab)
-        self.assertTrue(os.path.isdir(self.p("mnt/emmdata/var-log")))
-        self.lauf(DATENTRAEGER="UUID=1234-ABCD", DATENTRAEGER_DATEISYSTEM="ext4")                         # zweiter Lauf: nichts doppelt
-        self.assertEqual(lies(self.p("etc/fstab")).splitlines(), fstab)
-
-    def test_datentraeger_ohne_log_und_falsche_eingaben(self):
-        self.export()
-        r = self.lauf(DATENTRAEGER="UUID=1234-ABCD", LOG_AUF_DATENTRAEGER="nein")
-        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
-        self.assertNotIn("/var/log", lies(self.p("etc/fstab")))
-        for env in ({"DATENTRAEGER": "irgendwas"}, {"DATENTRAEGER": "UUID=x y"}, {"DATENTRAEGER": "/dev/sda1"}, {"LOG_AUF_DATENTRAEGER": "vielleicht"}, {"WLAN_REGION": "deutschland"}):
-            r = self.lauf(**env)
-            self.assertNotEqual(r.returncode, 0, env)
-            self.assertIn("FEHLER", r.stderr, env)
+        self.assertIn("DATENTRAEGER wird nicht mehr verwendet", r.stdout)
+        self.assertFalse(os.path.exists(self.p("etc/fstab")))
+        self.assertIn('"loeschen": true', lies(self.p("mnt/emmdata/data/konfig/speicher.json")))
+        r = self.lauf(WLAN_REGION="deutschland")
+        self.assertNotEqual(r.returncode, 0)
+        self.assertIn("FEHLER", r.stderr)
 
     def test_eingaben_werden_abgelehnt(self):
         self.export()

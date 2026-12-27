@@ -97,5 +97,19 @@ class Shelly(unittest.TestCase):
         self.assertIsNone(lp.shelly_auswerten(["kaputt"], []))
 
 
+class Tagesberichttext(unittest.TestCase):
+    def test_normalbetrieb_ist_nicht_auffaellig(self):
+        self.assertEqual(lp.hybrid_auffaellig({"fehlerregister_ungleich_0": 0, "runmode": {9: 5394, 0: 1, 1: 13, 2: 2868}}), [])
+
+    def test_stoerung_und_fehlerregister_werden_genannt(self):
+        self.assertEqual(lp.hybrid_auffaellig({"fehlerregister_ungleich_0": 4, "runmode": {2: 10, 3: 7}}),
+                         ["Hybrid: Fehlerregister 4 mal ungleich 0", "Hybrid: ungewöhnlicher RunMode 3 (7 mal)"])
+
+    def test_shelly_ohne_zaehlervergleich_ohne_nan(self):
+        d = {"min_v": 223.0, "max_v": 233.0, "mittel_v": 228.0, "diff_mittel_v": None}
+        self.assertEqual(lp.shelly_spannung_text("L1", d), "L1 223-233 V (Ø 228)")
+        self.assertEqual(lp.shelly_spannung_text("L1", dict(d, diff_mittel_v=0.2)), "L1 223-233 V (Ø 228, Zähler +0.2)")
+
+
 if __name__ == "__main__":
     unittest.main()

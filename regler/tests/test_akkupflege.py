@@ -241,10 +241,18 @@ class ErstSonne(Basis):
         self.assertTrue(self.s.gesperrt)
         self.assertEqual(self.s.geschrieben, [])
         self.assertEqual(ap.zeichen(self.daten, T0)["gesperrt_bis"], T0 + ap.VORLAUF_S)
-        self.assertIn("Entladen gesperrt", stoerungen.aktuell(self.daten, T0)[0]["text"])
+        meldung = stoerungen.aktuell(self.daten, T0)[0]
+        self.assertIn("Entladen gesperrt", meldung["text"])
+        self.assertEqual(meldung["vollladen"], "start")           # nicht abwarten müssen
         self.runde(ap.VORLAUF_S)
         self.assertFalse(self.s.gesperrt)
         self.assertEqual(self.s.geschrieben, [9])
+
+    def test_waehrend_der_woche_direkt_aus_dem_netz(self):
+        self.runde(0)
+        ap.auftrag(self.daten, True, T0 + 5, "netz")
+        self.runde(10)
+        self.assertEqual((self.s.gesperrt, self.s.geschrieben), (False, [9]))
 
     def test_voll_durch_die_sonne_gibt_frei(self):
         self.runde(0)

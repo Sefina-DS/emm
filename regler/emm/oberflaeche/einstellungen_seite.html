@@ -235,9 +235,35 @@ a.knopf { background: var(--karte); color: var(--haus); border: 1px solid var(--
     <div data-fehler="daten" data-knopf="Fehlerbehandlung"></div>
     <div data-fehler="daten2" data-knopf="Fehlerbehandlung: zweiter Datenträger"></div>
   </section>
+  <section class="karte" aria-label="Rohwerte">
+    <h2>Rohwerte</h2>
+    <p class="leise">Die Messwerte im Sekundentakt. Tages- und Verlaufswerte stehen dauerhaft in der Datenbank. Ein Daten-Stick hat Vorrang vor dieser Wahl.</p>
+    <div class="stapel">
+      <label for="sp-roh">Ablage ohne Stick</label><select id="sp-roh"><option value="auto">automatisch (SD-Karte: Arbeitsspeicher)</option><option value="ram">Arbeitsspeicher (schont die SD-Karte, nur die letzten Stunden)</option><option value="system">Systemlaufwerk</option></select>
+      <label for="sp-tage">Rohwerte aufheben (Tage)</label><input id="sp-tage" type="number" min="1" max="3650">
+      <label style="display:flex;gap:8px;align-items:center"><input id="sp-loeschen" type="checkbox" style="width:auto;margin:0"> Ältere Rohdateien löschen, wenn der Tag in der Datenbank steht</label>
+      <div class="aktionen"><button type="button" id="sp-speichern" class="haupt">Speichern</button> <span id="sp-meldung" class="leise"></span></div>
+    </div>
+  </section>
   <section class="karte" aria-label="USB-Laufwerke">
     <h2>USB-Laufwerke</h2>
     <div id="sp-usb" class="leise">wird gelesen ...</div>
+  </section>
+  <section class="karte" aria-label="Externe Datenbank">
+    <h2>Externe Datenbank</h2>
+    <p class="leise">Optional: EMM schiebt seine Werte zusätzlich in eine eigene InfluxDB. EMM selbst braucht sie nicht. War sie nicht erreichbar, wird später nachgeholt.</p>
+    <div class="stapel">
+      <label style="display:flex;gap:8px;align-items:center"><input id="ex-aktiv" type="checkbox" style="width:auto;margin:0"> Werte übertragen</label>
+      <label for="ex-art">Schnittstelle</label><select id="ex-art"><option value="influx2">InfluxDB 2 oder 3 (Token)</option><option value="influx1">InfluxDB 1 (Benutzer und Passwort)</option></select>
+      <label for="ex-url">Adresse</label><input id="ex-url" type="url" placeholder="http://rechner:8086">
+      <label for="ex-org">Organisation (nur InfluxDB 2)</label><input id="ex-org">
+      <label for="ex-ziel">Bucket bzw. Datenbank</label><input id="ex-ziel">
+      <label for="ex-benutzer">Benutzer (nur InfluxDB 1)</label><input id="ex-benutzer" autocomplete="off">
+      <label for="ex-geheim">Token oder Passwort</label><input id="ex-geheim" type="password" autocomplete="new-password">
+      <label for="ex-takt">Werte je</label><select id="ex-takt"><option value="5min">5 Minuten</option><option value="stunde">Stunde</option><option value="tag">Tag</option></select>
+      <div class="aktionen"><button type="button" id="ex-speichern" class="haupt">Speichern</button> <button type="button" id="ex-pruefen">Verbindung testen</button> <span id="ex-meldung" class="leise"></span></div>
+      <div id="ex-stand" class="leise"></div>
+    </div>
   </section>
   <section class="karte" aria-label="Systemlaufwerk">
     <h2>Systemlaufwerk</h2>
@@ -1337,26 +1363,72 @@ a.knopf { background: var(--karte); color: var(--haus); border: 1px solid var(--
     if (p.geraet) t.push(p.geraet + " auf " + p.ort + " (" + p.dateisystem + ")");
     return t;
   }
-  function sysLaufwerke(liste, status) {
+  var STICK_TEXT = { ok: "arbeitet", fehlt: "nicht gesteckt", voll: "voll", fehler: "Fehler (nur noch lesbar oder nicht beschreibbar); ab- und wieder anstecken" };
+  function stickAuftrag(koerper, frage, knopf) {
+    if (frage && !window.confirm(frage)) return;
+    knopf.disabled = true;
+    api("/api/system/speicher", koerper).then(function (r) { if (r.fehler) { window.alert(r.fehler); knopf.disabled = false; } else sysLaden(); });
+  }
+  function stickKnopf(zeile, text, koerper, frage, haupt) {
+    var k = el("button", text, haupt ? "haupt" : undefined); k.type = "button";
+    k.onclick = function () { stickAuftrag(koerper, frage, k); };
+    zeile.appendChild(k);
+  }
+  function sysLaufwerke(liste, status, roh) {
     var box = document.getElementById("sp-usb"); box.textContent = ""; box.className = "";
+    var sticks = (roh && roh.stick) || {};
     if (!liste.length) box.appendChild(el("div", "Kein USB-Laufwerk gefunden. Nach dem Einstecken erscheint es hier von selbst.", "leise"));
     liste.forEach(function (l) {
       var z = el("div", undefined, "laufwerk");
-      var was = l.nutzung === "daten" ? "hier liegen die EMM-Daten" : l.nutzung === "eingehaengt" ? "eingehängt unter " + l.ort : l.nutzung === "ohne_dateisystem" ? "nicht formatiert (ext4 nötig)" : l.dateisystem === "ext4" ? "frei" : "Format " + l.dateisystem + " (ext4 nötig)";
+      var was = l.nutzung === "daten" ? "hier liegen die EMM-Daten" : l.nutzung === "rohwerte" ? "Daten-Stick" : l.nutzung === "sicherung" ? "Sicherungs-Stick" : l.nutzung === "eingehaengt" ? "eingehängt unter " + l.ort : l.nutzung === "ohne_dateisystem" ? "nicht formatiert (ext4 nötig)" : l.dateisystem === "ext4" ? "frei" : "Format " + l.dateisystem + " (ext4 nötig)";
       z.appendChild(el("span", (l.name || l.geraet) + " · " + (l.groesse_b / 1e9).toFixed(1) + " GB · " + was));
       if (l.verwendbar) {
-        var k = el("button", "Als Datenspeicher verwenden", "haupt"); k.type = "button";
-        k.onclick = function () {
-          if (!window.confirm("Die EMM-Daten ziehen auf dieses Laufwerk um. EMM hält dafür kurz an, laufende Lasten gehen aus. Es wird nichts formatiert. Fortfahren?")) return;
-          k.disabled = true;
-          api("/api/system/speicher", { uuid: l.uuid }).then(function (r) { if (r.fehler) { window.alert(r.fehler); k.disabled = false; } else sysLaden(); });
-        };
-        z.appendChild(k);
+        stickKnopf(z, "Als Daten-Stick verwenden", { uuid: l.uuid, rolle: "daten" }, "Die Rohwerte werden künftig auf diesen Stick geschrieben, dazu täglich eine Kopie der Datenbank. Es wird nichts formatiert. Fortfahren?", true);
+        stickKnopf(z, "Als Sicherungs-Stick verwenden", { uuid: l.uuid, rolle: "sicherung" }, "Auf diesen Stick wird täglich eine Sicherung geschrieben (ohne Zugangsdaten). Es wird nichts formatiert. Fortfahren?");
       }
+      box.appendChild(z);
+    });
+    [["daten", "Daten-Stick"], ["sicherung", "Sicherungs-Stick"]].forEach(function (r) {
+      if (!sticks[r[0]]) return;
+      var z = el("div", undefined, "laufwerk");
+      z.appendChild(el("span", r[1] + ": " + STICK_TEXT[sticks[r[0]]], sticks[r[0]] === "ok" ? "ok-text" : "fehler-text"));
+      if (r[0] === "sicherung" && sticks.sicherung === "ok") stickKnopf(z, "Sicherung einspielen", { art: "einspielen", rolle: "sicherung" }, "Einstellungen, Berichte und Datenbank dieser Anlage werden durch den Stand auf dem Stick ersetzt. EMM hält dafür kurz an, laufende Lasten gehen aus. Fortfahren?");
+      stickKnopf(z, "Entfernen", { art: "entfernen", rolle: r[0] }, "Den Stick abmelden? Danach kann er abgezogen werden.");
       box.appendChild(z);
     });
     if (status && status.meldung) box.appendChild(el("div", status.meldung, status.ok === false ? "fehler-text" : "leise"));
   }
+  var speicherGelesen = false;
+  function speicherEinstellungen(e, roh) {
+    if (speicherGelesen || !e) return;
+    speicherGelesen = true;
+    document.getElementById("sp-roh").value = e.rohdaten;
+    document.getElementById("sp-tage").value = e.roh_tage;
+    document.getElementById("sp-loeschen").checked = e.loeschen;
+  }
+  document.getElementById("sp-speichern").onclick = function () {
+    var m = document.getElementById("sp-meldung");
+    api("/api/system/speicher_einstellungen", { rohdaten: document.getElementById("sp-roh").value, roh_tage: parseInt(document.getElementById("sp-tage").value, 10), loeschen: document.getElementById("sp-loeschen").checked })
+      .then(function (r) { m.className = r.fehler ? "fehler-text" : "ok-text"; m.textContent = r.fehler || "Gespeichert."; });
+  };
+  var ausgabeGelesen = false;
+  function exMeldung(r, gut) { var m = document.getElementById("ex-meldung"); m.className = r.fehler ? "fehler-text" : "ok-text"; m.textContent = r.fehler || gut; }
+  function ausgabeZeigen(a) {
+    if (!a) return;
+    var s = a.stand || {};
+    document.getElementById("ex-stand").textContent = s.fehler ? "Letzter Fehler: " + s.fehler : (s.bis ? "Übertragen bis " + new Date(s.bis * 1000).toLocaleString("de-DE") : "");
+    if (ausgabeGelesen) return;
+    ausgabeGelesen = true;
+    document.getElementById("ex-aktiv").checked = a.aktiv;
+    ["art", "url", "org", "ziel", "benutzer", "takt"].forEach(function (k) { document.getElementById("ex-" + k).value = a[k]; });
+    document.getElementById("ex-geheim").placeholder = a.geheimnis_gesetzt ? "gespeichert (neu eingeben zum Ändern)" : "";
+  }
+  document.getElementById("ex-speichern").onclick = function () {
+    var k = { aktiv: document.getElementById("ex-aktiv").checked, geheimnis: document.getElementById("ex-geheim").value };
+    ["art", "url", "org", "ziel", "benutzer", "takt"].forEach(function (n) { k[n] = document.getElementById("ex-" + n).value; });
+    api("/api/system/ausgabe", k).then(function (r) { document.getElementById("ex-geheim").value = ""; exMeldung(r, "Gespeichert."); });
+  };
+  document.getElementById("ex-pruefen").onclick = function () { api("/api/system/ausgabe", { pruefen: true }).then(function (r) { exMeldung(r, "Die Datenbank hat den Testwert angenommen."); }); };
   function sysLaden() {
     api("/api/system").then(function (d) {
       var wlan = d.wlan || [];
@@ -1372,7 +1444,9 @@ a.knopf { background: var(--karte); color: var(--haus); border: 1px solid var(--
       });
       sysZeilen("sp-daten", sysPlatz(d.daten));
       sysZeilen("sp-system", sysPlatz(d.system));
-      sysLaufwerke(d.usb || [], d.speicher_status);
+      sysLaufwerke(d.usb || [], d.speicher_status, d.roh);
+      speicherEinstellungen(d.speicher_einstellungen);
+      ausgabeZeigen(d.ausgabe);
     });
   }
   setInterval(function () { if (["netzwerk", "speicher"].some(function (n) { return document.getElementById("panel-" + n).style.display !== "none"; })) sysLaden(); }, 10000);

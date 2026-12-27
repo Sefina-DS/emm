@@ -1,0 +1,17 @@
+[Unit]
+Description=EMM Archiv (Messwerte und Tagesbilanzen in SQLite ablegen, nur Dateien)
+After=local-fs.target
+RequiresMountsFor=/mnt/emmdata
+
+[Service]
+User=emm
+UMask=0002
+WorkingDirectory=/opt/emm
+ExecStart=/usr/bin/python3 -m emm archiv
+Restart=always
+RestartSec=30
+Nice=15
+SyslogIdentifier=emm-archiv
+
+[Install]
+WantedBy=multi-user.target

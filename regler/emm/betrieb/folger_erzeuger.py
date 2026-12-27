@@ -11,6 +11,7 @@ import threading
 import time
 import tomllib
 
+from emm.kern import speicherorte
 from emm.betrieb import begrenzen
 from emm.betrieb import lastschalter
 from emm.kern import anlage, zugaenge
@@ -81,7 +82,7 @@ class ErzeugerFolger(Geraet):
 
     # --- Lesen -------------------------------------------------------------------------------------------------------------------------
     def _letzter(self, jetzt):
-        pfad = os.path.join(self.daten, "poll", "%s_%s.jsonl" % (self.art, datetime.date.fromtimestamp(jetzt).isoformat()))
+        pfad = speicherorte.datei(self.daten, self.art, datetime.date.fromtimestamp(jetzt).isoformat())
         try:
             with open(pfad, "rb") as f:
                 f.seek(0, os.SEEK_END)

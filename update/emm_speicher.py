@@ -1,8 +1,12 @@
-"""Root-Helfer im Dienst `emm-update`: legt die EMM-Daten auf ein USB-Laufwerk (Anforderung der Oberfläche, `emm/betrieb/speicher.py`).
-Es wird nie formatiert und nichts gelöscht: Die bisherigen Daten bleiben unter dem Einhängepunkt auf dem Systemlaufwerk liegen. Ein Laufwerk, auf dem schon
-EMM-Daten liegen, wird so übernommen; ein anderes nicht leeres Laufwerk wird abgelehnt."""
+"""Root-Helfer im Dienst `emm-update`: USB-Sticks und der Ort der Rohwerte.
+
+Ein Stick bekommt eine Rolle: `daten` (Rohwerte und eine Kopie der Datenbank, eingehängt unter /mnt/emmstick) oder `sicherung` (tägliche Sicherung,
+/mnt/emmsicherung). Gemerkt wird die UUID in /etc/emm/stick.json. Nur diese Sticks werden je dauerhaft eingehängt; es wird nie formatiert, und ein Stick mit
+fremden Dateien wird abgelehnt. Fehlt der Daten-Stick, ist er voll oder nur noch lesbar, gehen die Rohwerte in den Arbeitsspeicher; ist er wieder da,
+ziehen die Stunden aus dem Arbeitsspeicher auf den Stick. Konfiguration und Datenbank bleiben immer auf dem Systemlaufwerk."""
 import json
 import os
+import shutil
 import subprocess
 import tempfile
 import time
@@ -11,7 +15,13 @@ from emm.betrieb import speicher as anf
 from emm.kern import systemstatus
 
 ZIEL = "/mnt/emmdata"
-FSTAB = "/etc/fstab"
+ORTE = {"daten": "/mnt/emmstick", "sicherung": "/mnt/emmsicherung"}
+KONFIG = "/etc/emm/stick.json"
+KENNUNG = "emmstick.json"
+TAKT_S = 10
+PROBE_ALLE_S = 300
+MINDEST_FREI_B = 100 * 1024 * 1024
+BESITZER = ("emm", "dialout")
 
 
 def _run(befehl, timeout=600):
@@ -21,17 +31,61 @@ def _run(befehl, timeout=600):
     return r.stdout
 
 
+def _json_lesen(pfad):
+    try:
+        with open(pfad, encoding="utf-8") as f:
+            d = json.load(f)
+        return d if isinstance(d, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def _json_schreiben(pfad, d):
+    os.makedirs(os.path.dirname(pfad), exist_ok=True)
+    with open(pfad + ".neu", "w", encoding="utf-8") as f:
+        json.dump(d, f)
+    os.chmod(pfad + ".neu", 0o644)
+    os.replace(pfad + ".neu", pfad)
+
+
 class Speicher:
-    def __init__(self, zustand_dir=None, ziel=ZIEL, fstab=FSTAB, run=_run, laufwerke=None):
+    def __init__(self, zustand_dir=None, ziel=ZIEL, run=_run, laufwerke=None, konfig=KONFIG, orte=None, lauf_ordner="/run/emm", vorhanden=None, eingehaengt=None, jetzt=time.time):
         self.anforderung, self.status = anf._pfade(zustand_dir)
-        self.ziel, self.fstab, self.run = ziel, fstab, run
-        self.laufwerke = laufwerke or (lambda: systemstatus.laufwerke(self.ziel + "/data"))
+        self.daten, self.run, self.konfig, self.orte = ziel + "/data", run, konfig, dict(orte or ORTE)
+        self.lauf_ordner, self.jetzt = lauf_ordner, jetzt
+        self.laufwerke = laufwerke or (lambda: systemstatus.laufwerke(self.daten))
+        self.vorhanden = vorhanden or (lambda uuid: os.path.exists("/dev/disk/by-uuid/" + uuid))
+        self.eingehaengt = eingehaengt or self._eingehaengt
+        self.zuletzt, self.geprueft, self.defekt = 0.0, {}, {}
+
+    @staticmethod
+    def _eingehaengt(ort):
+        """None, wenn nichts eingehängt ist, sonst die Einhängeoptionen."""
+        try:
+            with open("/proc/mounts", encoding="utf-8") as f:
+                for z in f:
+                    t = z.split()
+                    if len(t) > 3 and t[1] == ort:
+                        return t[3].split(",")
+        except OSError:
+            pass
+        return None
 
     def _melden(self, ok, meldung):
-        with open(self.status, "w", encoding="utf-8") as f:
-            json.dump({"ok": ok, "meldung": meldung, "zeit": time.time()}, f)
-        os.chmod(self.status, 0o644)
+        _json_schreiben(self.status, {"ok": ok, "meldung": meldung, "zeit": self.jetzt()})
 
+    def _besitz(self, pfad):
+        if os.name == "posix" and self.run is _run:
+            shutil.chown(pfad, *BESITZER)
+            os.chmod(pfad, 0o775 if os.path.isdir(pfad) else 0o664)
+
+    def _aushaengen(self, ort):
+        try:
+            self.run(["umount", ort])
+        except OSError:
+            self.run(["umount", "-l", ort])
+
+    # ---- Anforderungen der Oberfläche ----
     def durchlauf(self):
         try:
             with open(self.anforderung, encoding="utf-8") as f:
@@ -40,48 +94,169 @@ class Speicher:
             return
         os.remove(self.anforderung)
         try:
-            self._melden(None, "Die Daten ziehen um, EMM ist gleich wieder da ...")
-            self.umziehen(a.get("uuid"))
-            self._melden(True, "Fertig: Die Daten liegen jetzt auf dem USB-Laufwerk.")
+            art, rolle = a.get("art", "einrichten"), a.get("rolle", "daten")
+            if rolle not in self.orte:
+                raise OSError("unbekannte Rolle")
+            self._melden(None, "Wird ausgeführt ...")
+            if art == "einrichten":
+                self.einrichten(a.get("uuid"), rolle)
+                self._melden(True, "Fertig: Der Stick ist eingerichtet.")
+            elif art == "entfernen":
+                self.entfernen(rolle)
+                self._melden(True, "Der Stick kann jetzt abgezogen werden.")
+            elif art == "einspielen":
+                self.einspielen()
+                self._melden(True, "Die Sicherung ist eingespielt.")
+            else:
+                raise OSError("unbekannte Anforderung")
         except Exception as ex:
             self._melden(False, "Nicht geklappt: %s" % ex)
+        self.zuletzt = 0.0
 
-    def umziehen(self, uuid):
+    def einrichten(self, uuid, rolle):
         if not any(l["uuid"] == uuid and l["verwendbar"] for l in self.laufwerke()):
             raise OSError("Dieses Laufwerk kann nicht verwendet werden")
-        with open(self.fstab, encoding="utf-8") as f:
-            tabelle = f.read()
-        if any(len(t) > 1 and t[1] == self.ziel for t in (z.split() for z in tabelle.splitlines() if not z.startswith("#"))):
-            raise OSError("Für %s gibt es schon einen Eintrag in der fstab" % self.ziel)
-        dienste = [z.split()[0] for z in self.run(["systemctl", "list-units", "emm-*", "--state=active", "--no-legend", "--plain"]).splitlines() if z.strip()]
-        dienste = [d for d in dienste if d != "emm-update.service"]
         probe = tempfile.mkdtemp(prefix="emm-usb-")
-        gestoppt = False
         try:
             self.run(["mount", "UUID=" + uuid, probe])
             try:
                 inhalt = [n for n in os.listdir(probe) if n != "lost+found"]
-                if inhalt and not os.path.isdir(os.path.join(probe, "data")):
+                kennung = _json_lesen(os.path.join(probe, KENNUNG))
+                if inhalt and not kennung.get("emm"):
                     raise OSError("Auf dem Laufwerk liegen andere Dateien; bitte ein leeres nehmen")
-                gestoppt = True
-                if dienste:
-                    self.run(["systemctl", "stop"] + dienste)
-                if not inhalt:
-                    self.run(["cp", "-a", self.ziel + "/.", probe])
+                if kennung.get("rolle") not in (None, rolle):
+                    raise OSError("Dieser Stick ist als %s eingerichtet" % ("Daten-Stick" if kennung["rolle"] == "daten" else "Sicherungs-Stick"))
+                _json_schreiben(os.path.join(probe, KENNUNG), {"emm": 1, "rolle": rolle})
+                for name in (("roh", "db-kopie") if rolle == "daten" else ("data",)):
+                    os.makedirs(os.path.join(probe, name), exist_ok=True)
+                    self._besitz(os.path.join(probe, name))
             finally:
                 self.run(["umount", probe])
-            with open(self.fstab + ".vor-emm-speicher", "w", encoding="utf-8") as f:
-                f.write(tabelle)
-            with open(self.fstab, "w", encoding="utf-8") as f:
-                f.write(tabelle.rstrip("\n") + "\nUUID=%s %s ext4 defaults,noatime,nofail,x-systemd.device-timeout=10 0 2\n" % (uuid, self.ziel))
-            try:
-                self.run(["systemctl", "daemon-reload"])
-                self.run(["mount", self.ziel])
-            except OSError:
-                with open(self.fstab, "w", encoding="utf-8") as f:
-                    f.write(tabelle)
-                raise
         finally:
             os.rmdir(probe)
-            if gestoppt and dienste:
+        k = {r: u for r, u in _json_lesen(self.konfig).items() if r != rolle and u != uuid}
+        k[rolle] = uuid
+        _json_schreiben(self.konfig, k)
+        self.geprueft.pop(rolle, None)
+        self.defekt.pop(rolle, None)
+
+    def entfernen(self, rolle):
+        k = _json_lesen(self.konfig)
+        k.pop(rolle, None)
+        _json_schreiben(self.konfig, k)
+        self.betrieb(sofort=True)                       # zuerst schreiben alle wieder woanders hin
+        if self.eingehaengt(self.orte[rolle]) is not None:
+            self._aushaengen(self.orte[rolle])
+
+    def einspielen(self):
+        """Konfiguration, Berichte, Tageswerte und Datenbank vom Sicherungs-Stick zurückholen. Das bisherige bleibt als `.vor-einspielen` liegen."""
+        quelle = os.path.join(self.orte["sicherung"], "data")
+        if self.eingehaengt(self.orte["sicherung"]) is None or not os.path.isdir(os.path.join(quelle, "konfig")):
+            raise OSError("Auf dem Sicherungs-Stick liegt keine Sicherung")
+        dienste = [z.split()[0] for z in self.run(["systemctl", "list-units", "emm-*", "--state=active", "--no-legend", "--plain"]).splitlines() if z.strip()]
+        dienste = [d for d in dienste if d != "emm-update.service"]
+        if dienste:
+            self.run(["systemctl", "stop"] + dienste)
+        try:
+            ziele = []
+            for name in ("konfig", "bericht", "statistik"):
+                if not os.path.isdir(os.path.join(quelle, name)):
+                    continue
+                ziel = os.path.join(self.daten, name)
+                if os.path.isdir(ziel):
+                    shutil.rmtree(ziel + ".vor-einspielen", ignore_errors=True)
+                    os.replace(ziel, ziel + ".vor-einspielen")
+                shutil.copytree(os.path.join(quelle, name), ziel)
+                ziele.append(ziel)
+            if os.path.isdir(os.path.join(quelle, "db")):
+                from emm.betrieb import archiv
+                archiv.einspielen(self.daten, os.path.join(quelle, "db"), ausgabe=lambda t: None)
+                ziele.append(os.path.join(self.daten, "db"))
+            if self.run is _run and ziele:
+                self.run(["chown", "-R", "%s:%s" % (BESITZER[0], BESITZER[0])] + ziele)
+        finally:
+            if dienste:
                 self.run(["systemctl", "start"] + dienste)
+
+    # ---- laufender Betrieb ----
+    def _stick(self, rolle, uuid):
+        """"ok", "fehlt", "voll" oder "fehler"; hängt den Stick bei Bedarf ein und wieder aus."""
+        ort = self.orte[rolle]
+        optionen = self.eingehaengt(ort)
+        if not self.vorhanden(uuid):
+            if optionen is not None:
+                self._aushaengen(ort)
+            self.defekt.pop(rolle, None)
+            self.geprueft.pop(rolle, None)
+            return "fehlt"
+        if rolle in self.defekt:                        # erst nach Ab- und Anstecken neu versuchen
+            return self.defekt[rolle]
+        try:
+            if optionen is None:
+                os.makedirs(ort, exist_ok=True)
+                self.run(["mount", "-o", "noatime,nodev,nosuid,noexec", "UUID=" + uuid, ort])
+                optionen = self.eingehaengt(ort) or []
+                self.geprueft.pop(rolle, None)
+            if "ro" in optionen:
+                raise OSError("nur noch lesbar")
+            if shutil.disk_usage(ort).free < MINDEST_FREI_B:
+                return "voll"
+            if self.jetzt() - self.geprueft.get(rolle, -PROBE_ALLE_S) >= PROBE_ALLE_S:
+                with open(os.path.join(ort, ".emm-probe"), "w") as f:
+                    f.write("x")
+                    f.flush()
+                    os.fsync(f.fileno())
+                self.geprueft[rolle] = self.jetzt()
+        except OSError:
+            self.defekt[rolle] = "fehler"
+            return "fehler"
+        return "ok"
+
+    def betrieb(self, sofort=False):
+        """Sticks prüfen und in `/run/emm/speicher.json` festlegen, wohin die Rohwerte geschrieben werden."""
+        if not sofort and self.jetzt() - self.zuletzt < TAKT_S:
+            return
+        self.zuletzt = self.jetzt()
+        try:
+            from emm.kern import speicherbetrieb
+        except ImportError:
+            return
+        k = _json_lesen(self.konfig)
+        sticks = {r: self._stick(r, k[r]) for r in self.orte if k.get(r)}
+        if sticks.get("daten") == "ok":
+            wahl = {"roh": os.path.join(self.orte["daten"], "roh"), "stunden": False}
+        elif "daten" in sticks:                         # Stick ausgefallen: nicht auf die Karte ausweichen
+            wahl = {"roh": speicherbetrieb.RAM_ORDNER, "stunden": True}
+        else:
+            wahl = speicherbetrieb.ziel(self.daten)
+        status = os.path.join(self.lauf_ordner, "speicher.json")
+        if wahl is None and not sticks:
+            if os.path.exists(status):
+                os.remove(status)
+            return
+        wahl = wahl or {}
+        if wahl.get("roh"):
+            os.makedirs(wahl["roh"], mode=0o775, exist_ok=True)
+            self._besitz(wahl["roh"])
+        neu = dict(wahl, stick=sticks) if sticks else wahl
+        if _json_lesen(status) != neu:
+            _json_schreiben(status, neu)
+        elif sticks.get("daten") == "ok":               # erst einen Takt nach dem Wechsel: dann schreibt niemand mehr in den Arbeitsspeicher
+            self._nachziehen(speicherbetrieb.RAM_ORDNER, wahl["roh"])
+
+    def _nachziehen(self, ram, ziel):
+        try:
+            namen = [n for n in os.listdir(ram) if n.endswith(".jsonl")]
+        except OSError:
+            return
+        for n in namen:
+            quelle, dort = os.path.join(ram, n), os.path.join(ziel, n)
+            try:
+                with open(quelle, "rb") as ein, open(dort, "ab") as aus:
+                    shutil.copyfileobj(ein, aus)
+                    aus.flush()
+                    os.fsync(aus.fileno())
+                self._besitz(dort)
+                os.remove(quelle)
+            except OSError:
+                return

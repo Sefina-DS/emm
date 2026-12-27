@@ -17,6 +17,8 @@ import time
 import urllib.parse
 import urllib.request
 
+from emm.kern import archivdb
+from emm.kern import speicherorte
 from emm.kern import anlage, modell, sonne
 from emm.kern import treiberregister
 from emm.kern.treiber_schnittstelle import zeile_zeit
@@ -302,6 +304,12 @@ def _zeilen(pfad):
             return
 
 
+def _roh(daten, art, tag):
+    """Alle Zeilen der Rohdateien eines Geräts an einem Tag."""
+    for pfad in speicherorte.dateien(daten, art, tag):
+        yield from _zeilen(pfad[:-3] if pfad.endswith(".gz") else pfad)
+
+
 # Wie die PV-Leistung einer Bauart aus einer Zeile ihrer Abfragedatei gelesen wird. Eine Bauart ohne Eintrag hat keine gemessene Leistung (None),
 # sie verursacht keinen Fehler; ein neues Gerät bekommt hier seinen Eintrag (später aus dem Geräteprofil).
 def _pv_aus_zeile(art):
@@ -322,7 +330,7 @@ def gemessen_je_stunde(daten, tag):
     summe = {k: [0.0] * 24 for k in arten}
     anzahl = {k: [0] * 24 for k in arten}
     # Alte Tage (vor dem 2026-12-05 09:42): PRO und MIC nur aus den Dongle-Werten, nur Geschichte
-    for z in _zeilen(os.path.join(daten, "poll", "dongle_ac_%s.jsonl" % tag)):
+    for z in _roh(daten, "dongle_ac", tag):
         if not z.get("ok") or _rs485_ab(z.get("dev")) is None or z.get("dev") not in summe:
             continue
         w = z.get("pv_w") if z.get("pv_w") is not None else z.get("ac_w")
@@ -336,7 +344,7 @@ def gemessen_je_stunde(daten, tag):
     for art in arten:
         ab = _rs485_ab(art)
         pv = _pv_aus_zeile(art)
-        for z in _zeilen(os.path.join(daten, "poll", "%s_%s.jsonl" % (art, tag))):
+        for z in _roh(daten, art, tag):
             w = pv(z)
             if w is None:
                 continue
@@ -346,7 +354,28 @@ def gemessen_je_stunde(daten, tag):
             h = datetime.datetime.fromtimestamp(t).hour if t is not None else datetime.datetime.fromisoformat(z["t"]).hour
             summe[art][h] += w
             anzahl[art][h] += 1
-    return {k: [(summe[k][h] / anzahl[k][h]) if anzahl[k][h] else None for h in range(24)] for k in summe}
+    erg = {k: [(summe[k][h] / anzahl[k][h]) if anzahl[k][h] else None for h in range(24)] for k in summe}
+    for art in arten:                                              # ohne (vollständige) Rohwerte zählen die 5-Minuten-Werte des Archivs
+        if None in erg[art]:
+            aus_archiv = _stunden_aus_archiv(daten, tag, art)
+            erg[art] = [a if a is not None and aus_archiv[h][1] <= 1 else (aus_archiv[h][0] if aus_archiv[h][0] is not None else a) for h, a in enumerate(erg[art])]
+    return erg
+
+
+def _stunden_aus_archiv(daten, tag, art):
+    """Je Stunde (mittlere PV-Leistung oder None, Zahl der 5-Minuten-Fenster)."""
+    summe, anzahl = [0.0] * 24, [0] * 24
+    for t, _, w in archivdb.werte(daten, tag, art):
+        if "pv_w" in w:
+            x = w["pv_w"][0]
+        elif art + "_pv1_w" in w:
+            x = w[art + "_pv1_w"][0] + w.get(art + "_pv2_w", [0])[0]
+        else:
+            continue
+        h = datetime.datetime.fromtimestamp(t).hour
+        summe[h] += max(x, 0)
+        anzahl[h] += 1
+    return [(summe[h] / anzahl[h] if anzahl[h] else None, anzahl[h]) for h in range(24)]
 
 
 def _art_aus_name(name, art_von):

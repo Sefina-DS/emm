@@ -82,13 +82,13 @@ def aktuell(daten, t=None):
     knopf = "start" if pflege["schaltbar"] and not (pflege["laedt"] or pflege["von_hand"]) else None
     for text in akkuwerte.hinweise(daten, t):                                          # steht zusätzlich am Akku selbst (Übersicht)
         melde("hinweis", text)
-        if knopf and "vollladen" in text:
-            erg[-1]["vollladen"], erg[-1]["sonne"], knopf = knopf, pflege["sperrbar"], None
     if pflege["laedt"]:
         melde("hinweis", "Akkupflege: Der Akku wird aus dem Netz ganz vollgeladen.")
     elif pflege["gesperrt_bis"]:
         melde("hinweis", "Akkupflege: Entladen gesperrt. Die Sonne hat bis %s Zeit, den Akku vollzumachen, sonst lädt EMM aus dem Netz."
               % datetime.datetime.fromtimestamp(pflege["gesperrt_bis"]).strftime("%d.%m. %H:%M"))
+        if knopf:                                                                       # nicht abwarten müssen: direkt aus dem Netz
+            erg[-1]["vollladen"] = knopf
     if pflege["von_hand"]:
         if not (pflege["laedt"] or pflege["gesperrt_bis"]):
             melde("hinweis", "Akkupflege: Vollladen angefordert.")

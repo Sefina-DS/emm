@@ -25,6 +25,44 @@ def _emm_pfad():
     return "/opt/emm"
 
 
+def _emm(modul):
+    """Ein Modul aus `emm.kern` oder None, wenn das installierte Paket es noch nicht hat."""
+    try:
+        sys.path.insert(0, _emm_pfad())
+        return __import__("emm.kern." + modul, fromlist=[modul])
+    except ImportError:
+        return None
+
+
+def roh_dateien(art, tag):
+    """Rohdateien eines Geräts an einem Tag, auch wenn sie auf dem Stick oder als Stundendateien im Arbeitsspeicher liegen."""
+    so = _emm("speicherorte")
+    if so is not None:
+        return so.dateien(BASIS, art, tag)
+    return glob.glob(os.path.join(BASIS, "poll", "%s_%s.jsonl*" % (art, tag)))
+
+
+def bericht_archiv(tag):
+    """Aus dem Archiv: je Gerät Blöcke, Fehler und Lücken, dazu die Tagessummen und gesetzte Fehlerregister. None ohne Archiv."""
+    db = _emm("archivdb")
+    if db is None:
+        return None
+    c = db.lesend(BASIS, tag[:7])
+    if c is None:
+        return None
+    try:
+        geraete = {g: {"bloecke": n, "fehler": f, "groesste_luecke_s": l} for g, n, f, l in
+                   c.execute("SELECT geraet, SUM(bloecke), SUM(fehler), MAX(luecke_s) FROM qualitaet5 WHERE tag=? GROUP BY geraet", (tag,))}
+    finally:
+        c.close()
+    register = 0
+    for _, _, w in db.werte(BASIS, tag):
+        register += any(k.startswith("hybrid_fehler_") and v[2] for k, v in w.items())
+    if not geraete:
+        return None
+    return {"geraete": geraete, "summen": db.tagessummen(BASIS).get(tag), "fenster_mit_fehlerregister": register}
+
+
 def oeffnen(pfad):
     return gzip.open(pfad, "rt") if pfad.endswith(".gz") else open(pfad)
 
@@ -43,7 +81,9 @@ def pflege():
     heute = datetime.date.today().isoformat()
     anzahl, gespart = 0, 0
     jetzt = time.time()
-    for pfad in glob.glob(os.path.join(BASIS, "poll", "*.jsonl")) + glob.glob(os.path.join(BASIS, "dongle-log", "*.jsonl")):
+    so = _emm("speicherorte")
+    ordner = so.roh_ordner(BASIS) if so is not None else [os.path.join(BASIS, "poll")]
+    for pfad in [p for o in ordner + [os.path.join(BASIS, "dongle-log")] if not o.startswith("/run/") for p in glob.glob(os.path.join(o, "*.jsonl"))]:
         if heute in os.path.basename(pfad):
             continue
         vorher = os.path.getsize(pfad)
@@ -97,8 +137,28 @@ def bericht_capture(tag):
     return ergebnis
 
 
+HYBRID_RUNMODE_UNAUFFAELLIG = {0, 1, 2, 9}      # Waiting, Checking, Normal, Idle (nachts bei Akku auf Min SOC)
+
+
+def hybrid_auffaellig(poll):
+    """Sätze nur für das, was wirklich nicht stimmt: gesetzte Fehlerregister oder ein RunMode außerhalb des Betriebs."""
+    erg = []
+    if poll["fehlerregister_ungleich_0"]:
+        erg.append("Hybrid: Fehlerregister %d mal ungleich 0" % poll["fehlerregister_ungleich_0"])
+    andere = {m: n for m, n in poll["runmode"].items() if m not in HYBRID_RUNMODE_UNAUFFAELLIG}
+    if andere:
+        erg.append("Hybrid: ungewöhnlicher RunMode %s" % ", ".join("%s (%d mal)" % x for x in sorted(andere.items())))
+    return erg
+
+
+def shelly_spannung_text(ph, d):
+    """Ohne Vergleichspaare mit dem Zähler entfällt die Abweichung, statt „+nan“ zu zeigen."""
+    zaehler = "" if d["diff_mittel_v"] is None else ", Zähler %+.1f" % d["diff_mittel_v"]
+    return "%s %.0f-%.0f V (Ø %.0f%s)" % (ph, d["min_v"], d["max_v"], d["mittel_v"], zaehler)
+
+
 def bericht_poll(tag):
-    pfade = glob.glob(os.path.join(BASIS, "poll", "hybrid_%s.jsonl*" % tag))
+    pfade = roh_dateien("hybrid", tag)
     if not pfade:
         return None
     n = fehler = 0
@@ -144,7 +204,7 @@ def bericht_vergleich(tag):
     Je Größe: Zahl der Vergleichspunkte, mittlere und größte Abweichung (RS485 minus Dongle, in W), größte Leistung; je Gerät: Abfragerunden und Lücken über 35 s."""
     import bisect
     dongle = collections.defaultdict(list)
-    for pfad in glob.glob(os.path.join(BASIS, "poll", "dongle_ac_%s.jsonl*" % tag)):
+    for pfad in roh_dateien("dongle_ac", tag):
         with oeffnen(pfad) as f:
             for zeile in f:
                 try:
@@ -155,7 +215,7 @@ def bericht_vergleich(tag):
                     dongle[z["dev"]].append((datetime.datetime.fromisoformat(z["t"]).timestamp(), z))
     out = {}
     for dev, groessen in VERGLEICH.items():
-        pfade = glob.glob(os.path.join(BASIS, "poll", "%s_%s.jsonl*" % (dev, tag)))
+        pfade = roh_dateien(dev, tag)
         if not pfade:
             continue
         reihen = {name: [] for name, _, _ in groessen}
@@ -297,7 +357,7 @@ def bericht_usb(tag):
 
 def _zeilen_tag(prefix, tag):
     """Alle Zeilen von `poll/<prefix>_<tag>.jsonl` und `.jsonl.gz` (nur lesen)."""
-    for pfad in sorted(glob.glob(os.path.join(BASIS, "poll", "%s_%s.jsonl*" % (prefix, tag)))):
+    for pfad in sorted(roh_dateien(prefix, tag)):
         try:
             with (gzip.open(pfad, "rt", encoding="utf-8", errors="replace") if pfad.endswith(".gz") else open(pfad, encoding="utf-8", errors="replace")) as f:
                 for z in f:
@@ -429,7 +489,7 @@ def bericht_abfrager(tag):
     Allgemein für jede Bauart; die Einzelheiten des Hybrid stehen weiter unter `abfrager_hybrid`."""
     erg = {}
     for art in _arten_der_anlage() + ["zaehler"]:
-        pfade = glob.glob(os.path.join(BASIS, "poll", "%s_%s.jsonl*" % (art, tag)))
+        pfade = roh_dateien(art, tag)
         if not pfade:
             continue
         n = fehler = 0
@@ -509,10 +569,11 @@ def main():
     shelly = bericht_shelly(a.tag)
     geraete = bericht_geraete(a.tag)
     abfrager = bericht_abfrager(a.tag)
+    archiv = bericht_archiv(a.tag)
     sicherung = bericht_sicherung()
     last_schatten = bericht_lastautomatik(a.tag)
     frei = shutil.disk_usage(BASIS).free
-    bericht = {"tag": a.tag, "erstellt": datetime.datetime.now().isoformat(timespec="seconds"), "capture": cap, "abfrager_hybrid": poll, "abfrager": abfrager, "vergleich_rs485_dongle": vergleich, "netzspannung": spannung, "usb": usb, "shelly_spannung": shelly, "geraete": geraete, "sicherung": sicherung, "lastautomatik_schatten": last_schatten,
+    bericht = {"tag": a.tag, "erstellt": datetime.datetime.now().isoformat(timespec="seconds"), "capture": cap, "abfrager_hybrid": poll, "abfrager": abfrager, "archiv": archiv, "vergleich_rs485_dongle": vergleich, "netzspannung": spannung, "usb": usb, "shelly_spannung": shelly, "geraete": geraete, "sicherung": sicherung, "lastautomatik_schatten": last_schatten,
                "frei_gb": round(frei / 1e9, 1), "komprimiert": {"dateien": komp[0], "gespart_mb": round(komp[1] / 1e6, 1)}, "dauer_s": round(time.time() - t0, 1)}
     os.makedirs(os.path.join(BASIS, "bericht"), exist_ok=True)
     with open(os.path.join(BASIS, "bericht", "tagesbericht.jsonl"), "a") as f:
@@ -526,8 +587,10 @@ def main():
     for label, d in cap.items():
         if d["schreib"]:
             auffaellig.append("%s: %d Schreibtelegramme (%s)" % (label, sum(d["schreib"].values()), ", ".join("%s x%d" % kv for kv in list(d["schreib"].items())[:3])))
-    if poll and (poll["fehlerregister_ungleich_0"] or set(poll["runmode"]) - {2}):
-        auffaellig.append("Hybrid: Fehlerregister %d mal ungleich 0, RunModes %s" % (poll["fehlerregister_ungleich_0"], poll["runmode"]))
+    if poll:
+        auffaellig.extend(hybrid_auffaellig(poll))
+    elif archiv and archiv["fenster_mit_fehlerregister"]:
+        auffaellig.append("Hybrid: Fehlerregister in %d Fenstern ungleich 0" % archiv["fenster_mit_fehlerregister"])
     kurz = []
     for dev, d in sorted((vergleich or {}).items()):
         teile = []
@@ -564,7 +627,7 @@ def main():
             if d["paare_mit_zaehler"] >= 100 and abs(d["diff_mittel_v"]) > 3.0:
                 auffaellig.append("Shelly %s: Spannung im Mittel %+.1f V gegen den Zähler" % (ph, d["diff_mittel_v"]))
             if d["mittel_v"] is not None:
-                teile.append("%s %.0f-%.0f V (Ø %.0f, Zähler %+.1f)" % (ph, d["min_v"], d["max_v"], d["mittel_v"], d["diff_mittel_v"] if d["diff_mittel_v"] is not None else float("nan")))
+                teile.append(shelly_spannung_text(ph, d))
         shelly_kurz = " | Shelly-Spannung " + "; ".join(teile) if teile else ""
     sp_kurz = ""
     if spannung:

@@ -27,6 +27,7 @@ from emm import version as ver                                   # noqa: E402
 from emm.betrieb import aktualisierung as akt                    # noqa: E402
 
 TAKT_S = 5
+LEBENSZEICHEN_ALLE_S = 60
 PRUEF_ABSTAND_S = 6 * 3600
 SPERRE_DIR = "/run/emm/sperre"
 SPERRE_MAX_S = 120
@@ -179,6 +180,7 @@ class Dienst:
         self.einspielen_fn = einspielen or eu.einspielen
         self.zurueck_fn = zurueckrollen or eu.zurueckrollen
         self.sperre = sperre or (lambda: sperrgrund(jetzt=self.jetzt()))
+        self.lebenszeichen_zuletzt = 0.0
         self.letzte_pruefung = 0.0
         self.beenden = False
         self.fund = None                                              # letzter Fund mit Quelle (nicht für die Datei bestimmt)
@@ -193,6 +195,10 @@ class Dienst:
         return qg.Mehrere(quellen)
 
     def lebenszeichen(self):
+        """Höchstens alle `LEBENSZEICHEN_ALLE_S` (schont die SD-Karte); die Oberfläche erlaubt das Dreifache."""
+        if self.jetzt() - self.lebenszeichen_zuletzt < LEBENSZEICHEN_ALLE_S:
+            return
+        self.lebenszeichen_zuletzt = self.jetzt()
         akt._schreibe(self.p["dienst"], {"ts": self.jetzt(), "version": ver.lese()})
 
     def pruefen(self, e):
@@ -329,6 +335,7 @@ class Dienst:
                     http_dienste_einschalten(self.pfade.daten)
                 if platz is not None:
                     platz.durchlauf()
+                    platz.betrieb()
                 self.durchlauf()
             except Exception as ex:                                   # der Dienst darf nie sterben
                 sys.stderr.write("Durchlauf fehlgeschlagen: %s: %s\n" % (type(ex).__name__, ex))

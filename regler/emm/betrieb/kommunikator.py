@@ -58,6 +58,7 @@ import time
 import tomllib
 import types
 
+from emm.kern import speicherorte
 from emm import version
 from emm.kern import aenderungswaechter, geraeteprofil, profilsuche
 
@@ -256,7 +257,7 @@ class Kommunikator:
                 return None, text
 
     def _datei(self, g, jetzt):
-        return os.path.join(self.k.out, "%s_%s.jsonl" % (g.name, datetime.date.fromtimestamp(jetzt).isoformat()))
+        return speicherorte.schreib_datei(self.k.out, g.name, jetzt)
 
     def runde(self, g):
         """Ein Durchlauf aller fälligen Blöcke eines Geräts. Gibt die Zeilen zurück."""

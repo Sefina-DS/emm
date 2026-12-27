@@ -17,6 +17,7 @@ import json
 import os
 import struct
 
+from emm.kern import speicherorte
 from emm.kern import konfig as konfig_modul
 from emm.kern import treiberregister
 from emm.kern.treiber_schnittstelle import ROLLE_WECHSELRICHTER, zeile_zeit
@@ -127,7 +128,7 @@ def _poller_antworten(basis, tag, v, ab=None, tail=None):
     """Seit der DataHub PRO und MIC nicht mehr abfragt, melden die nur lesenden Abfrager (poll/pro_<Tag>, poll/mic_<Tag>) die Erreichbarkeit.
     Jede erfolgreich gelesene Antwort zählt wie ein Mitschnitt-Eintrag (Schlüssel `port3` = PRO, `mic` = MIC)."""
     for name, label in (("pro", "port3"), ("mic", "mic")):
-        for pfad in glob.glob(os.path.join(basis, "poll", "%s_%s.jsonl*" % (name, tag))):
+        for pfad in speicherorte.dateien(basis, name, tag):
             with _oeffnen(pfad, tail) as f:
                 for zeile in f:
                     if '"regs"' not in zeile:
@@ -139,7 +140,7 @@ def _poller_antworten(basis, tag, v, ab=None, tail=None):
                     if ab is None or t >= ab:
                         v.antworten[label].append(t)
     # Netzzähler: seit der DataHub ihn nicht mehr abfragt, kommt er aus dem Abfrager (der Mitschnitt davor bleibt gültig)
-    for pfad in sorted(glob.glob(os.path.join(basis, "poll", "zaehler_%s.jsonl*" % tag))):
+    for pfad in speicherorte.dateien(basis, "zaehler", tag):
         with _oeffnen(pfad, tail) as f:
             liste, _ = _zaehler_aus_poller(f, ab=ab)
         v.zaehler.extend(liste)
@@ -259,7 +260,7 @@ def _runde_fertig_lesbar(p):
 def lade_hybrid(basis, tag, v, konfig=None, tail=None):
     cfg = konfig or konfig_modul.standard_konfig()
     nenn = float(cfg.geraet("hybrid").nennleistung_w)
-    pfade = glob.glob(os.path.join(basis, "poll", "hybrid_%s.jsonl*" % tag))
+    pfade = speicherorte.dateien(basis, "hybrid", tag)
     aktuell = None
 
     def fertig(p):
@@ -301,7 +302,7 @@ def lade_hybrid(basis, tag, v, konfig=None, tail=None):
 
 
 def lade_pi_befehle(basis, tag, v):
-    for pfad in glob.glob(os.path.join(basis, "poll", "*fernsteuerung_%s.jsonl*" % tag)) + glob.glob(os.path.join(basis, "poll", "mic_regeln_%s.jsonl*" % tag)):
+    for pfad in speicherorte.dateien(basis, "*fernsteuerung", tag) + speicherorte.dateien(basis, "mic_regeln", tag):
         name = os.path.basename(pfad).split("_")[0]
         with _oeffnen(pfad) as f:
             for zeile in f:
@@ -314,7 +315,7 @@ def lade_pi_befehle(basis, tag, v):
 
 
 def lade_dongle_ac(basis, tag, v, tail=None):
-    for pfad in glob.glob(os.path.join(basis, "poll", "dongle_ac_%s.jsonl*" % tag)):
+    for pfad in speicherorte.dateien(basis, "dongle_ac", tag):
         with _oeffnen(pfad, tail) as f:
             for zeile in f:
                 try:
@@ -509,7 +510,7 @@ def _akku_einsortieren(ziel, tupel):
 def lade_akku_gx(basis, tag, v, ab=None, tail=None):
     """Akkus hinter einem Gateway: `v.akku_gx`. Ohne Aufzeichnung bleibt es leer."""
     ziel = {}
-    for pfad in sorted(glob.glob(os.path.join(basis, "poll", "akku_%s.jsonl*" % tag))):
+    for pfad in speicherorte.dateien(basis, "akku", tag):
         try:
             with _oeffnen(pfad, tail) as f:
                 _akku_einsortieren(ziel, _akku_aus_zeilen(f, ab))
@@ -525,7 +526,7 @@ def lade_shelly_erzeuger(basis, tag, v, ab=None, tail=None):
     roh = []
     if vz:
         for datei in ERZEUGER_DATEIEN:
-            for pfad in sorted(glob.glob(os.path.join(basis, "poll", "%s_%s.jsonl*" % (datei, tag)))):
+            for pfad in speicherorte.dateien(basis, datei, tag):
                 with _oeffnen(pfad, tail) as f:
                     roh.extend(_erzeuger_roh_aus_zeilen(f, vz, ab))
         roh.sort(key=lambda x: x[0])
@@ -537,7 +538,7 @@ def auto_aus_datei(basis, name, tail=300_000):
     """Wirksames Vorzeichen eines Erzeugers nach den letzten Aufzeichnungen von heute (für die Anzeige in den Einstellungen)."""
     roh = []
     for datei in ERZEUGER_DATEIEN:
-        pfad = os.path.join(basis, "poll", "%s_%s.jsonl" % (datei, datetime.date.today().isoformat()))
+        pfad = speicherorte.datei(basis, datei, datetime.date.today().isoformat())
         try:
             with _oeffnen(pfad, tail) as f:
                 roh.extend(_erzeuger_roh_aus_zeilen(f, {name}))
@@ -550,14 +551,14 @@ def lade_rs485_ac(basis, tag, v, ab=None, tail=None):
     """AC-Leistung der Geräte der Anlage (`ac_arten`) aus den Dateien des Abfragers (`poll/<Bauart>_<Tag>`)."""
     for dev in ac_arten(basis):
         liste = []
-        for pfad in sorted(glob.glob(os.path.join(basis, "poll", "%s_%s.jsonl*" % (dev, tag)))):
+        for pfad in speicherorte.dateien(basis, dev, tag):
             with _oeffnen(pfad, tail) as f:
                 liste.extend(_ac_aus_poller(f, dev, ab))
         liste.sort()
         v.rs485_ac[dev] = liste
     if netzquelle(basis) == "ct_pro":
         liste = []
-        for pfad in sorted(glob.glob(os.path.join(basis, "poll", "pro_%s.jsonl*" % tag))):
+        for pfad in speicherorte.dateien(basis, "pro", tag):
             with _oeffnen(pfad, tail) as f:
                 liste.extend(_pro_ct_aus_poller(f, ab))
         v.pro_ct = sorted(liste)
@@ -720,7 +721,7 @@ class TagesLeser:
         self._ap_liste = collections.defaultdict(list)    # Bauart -> [(t, W)], dazu "proct" (Netzleistung der PRO-CT-Klemmen)
         self._sh = self._neuer_stand(None)      # gemessene Erzeuger: Byte-Stand je Datei, Rohwerte, Einstellungs-Stand
         self._pi = 0                  # bis hierher (Index in v.hybrid) ist die Netzleistung des PRO-CT eingesetzt
-        self._ak = {"off": 0, "rest": b""}      # Akkus hinter einem Gateway: Byte-Stand der heutigen Datei
+        self._ak = {}                           # Akkus hinter einem Gateway: Byte-Stand je Datei des Tages
 
     def _fertig(self, p):
         self.v.hybrid.append((p["t"], _probe_zu_messung(p, self._nenn)))
@@ -736,7 +737,7 @@ class TagesLeser:
                 self._letzte = z.get("ts") or _epoch(z["t"])
 
     def _hybrid_lesen(self):
-        for pfad in sorted(glob.glob(os.path.join(self.basis, "poll", "hybrid_%s.jsonl*" % self.tag))):
+        for pfad in speicherorte.dateien(self.basis, "hybrid", self.tag):
             if pfad.endswith(".gz"):
                 if pfad not in self._fertig_gz:
                     with _oeffnen(pfad) as f:
@@ -792,7 +793,7 @@ class TagesLeser:
 
     def _zaehler_poller_lesen(self):
         """Liest `poll/zaehler_<Tag>.jsonl` nur ab dem letzten Stand (die Datei wächst bei 1 s Takt auf viele MB). Gibt False zurück, wenn sie ersetzt wurde."""
-        for pfad in sorted(glob.glob(os.path.join(self.basis, "poll", "zaehler_%s.jsonl*" % self.tag))):
+        for pfad in speicherorte.dateien(self.basis, "zaehler", self.tag):
             if pfad.endswith(".gz"):
                 if pfad not in self._zp_gz:
                     with _oeffnen(pfad) as f:
@@ -834,7 +835,7 @@ class TagesLeser:
                 continue
             datei = "pro" if dev == "proct" else dev
             parser = (lambda zl: _pro_ct_aus_poller(zl)) if dev == "proct" else (lambda zl, d=dev: _ac_aus_poller(zl, d))
-            for pfad in sorted(glob.glob(os.path.join(self.basis, "poll", "%s_%s.jsonl*" % (datei, self.tag)))):
+            for pfad in speicherorte.dateien(self.basis, datei, self.tag):
                 sch = pfad + "|" + dev                       # PRO-Datei wird für Leistung und CT getrennt gelesen
                 if pfad.endswith(".gz"):
                     if sch not in self._ap_gz:
@@ -869,7 +870,7 @@ class TagesLeser:
         return True
 
     def _neuer_stand(self, vz):
-        return {"dateien": {d: {"off": 0, "rest": b""} for d in ERZEUGER_DATEIEN}, "roh": [], "vz": dict(vz) if vz is not None else None}
+        return {"dateien": {}, "roh": [], "vz": dict(vz) if vz is not None else None}
 
     def _shelly_lesen(self):
         """Gemessene Erzeuger (Shelly, Modbus-Zähler) aus `poll/<Name>_<Tag>.jsonl` nur ab dem letzten Stand je Datei (Rohwerte); das Vorzeichen (auch "auto")
@@ -884,8 +885,10 @@ class TagesLeser:
             self._sh = self._neuer_stand(vz)
         self._sh["vz"] = dict(vz)
         neue = False
-        for datei, st in self._sh["dateien"].items():
-            pfad = os.path.join(self.basis, "poll", "%s_%s.jsonl" % (datei, self.tag))
+        for pfad in [p for d in ERZEUGER_DATEIEN for p in (speicherorte.dateien(self.basis, d, self.tag) or [speicherorte.datei(self.basis, d, self.tag)])]:
+            schluessel = pfad[:-3] if pfad.endswith(".gz") else pfad          # nach dem Packen zählt derselbe Stand weiter
+            st = self._sh["dateien"].setdefault(schluessel, {"off": 0, "rest": b""})
+            pfad = schluessel
             teil = _ab_stand(pfad, st["off"])
             if teil is None:
                 continue
@@ -910,22 +913,24 @@ class TagesLeser:
 
     def _akku_lesen(self):
         """Akkus hinter einem Gateway aus `poll/akku_<Tag>.jsonl` nur ab dem letzten Byte-Stand."""
-        pfad = os.path.join(self.basis, "poll", "akku_%s.jsonl" % self.tag)
-        teil = _ab_stand(pfad, self._ak["off"])
-        if teil is None:
-            return
-        if teil[2]:                                              # Datei kleiner geworden: alles neu lesen
-            self._ak = {"off": 0, "rest": b""}
-            self.v.akku_gx = {}
-            teil = _ab_stand(pfad, 0)
-        daten = self._ak["rest"] + teil[0]
-        ende = daten.rfind(b"\n")
-        if ende >= 0:
-            _akku_einsortieren(self.v.akku_gx, _akku_aus_zeilen(daten[:ende + 1].decode("utf-8", "replace").splitlines()))
-            self._ak["rest"] = daten[ende + 1:]
-        else:
-            self._ak["rest"] = daten
-        self._ak["off"] = teil[1]
+        for pfad in speicherorte.dateien(self.basis, "akku", self.tag) or [speicherorte.datei(self.basis, "akku", self.tag)]:
+            schluessel = pfad[:-3] if pfad.endswith(".gz") else pfad
+            st = self._ak.setdefault(schluessel, {"off": 0, "rest": b""})
+            teil = _ab_stand(schluessel, st["off"])
+            if teil is None:
+                continue
+            if teil[2]:                                          # Datei kleiner geworden: alles neu lesen
+                self._ak = {}
+                self.v.akku_gx = {}
+                return self._akku_lesen()
+            daten = st["rest"] + teil[0]
+            ende = daten.rfind(b"\n")
+            if ende >= 0:
+                _akku_einsortieren(self.v.akku_gx, _akku_aus_zeilen(daten[:ende + 1].decode("utf-8", "replace").splitlines()))
+                st["rest"] = daten[ende + 1:]
+            else:
+                st["rest"] = daten
+            st["off"] = teil[1]
 
     def aktualisieren(self):
         """Liest nach, was seit dem letzten Aufruf dazugekommen ist, und gibt die (gemeinsam genutzten) Verläufe des Tages zurück."""

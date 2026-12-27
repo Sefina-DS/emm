@@ -35,7 +35,7 @@ ZUSTANDSDIR = os.environ.get("ENERGY_WATCHDOG_STATE", "/var/lib/energy-watchdog"
 LOGDATEI = os.path.join(ZUSTANDSDIR, "watchdog.log")
 PRUEFUNGEN = ("daten", "daten2", "sd", "wlan", "lan", "tunnel")
 HART_NACH_S = 180.0                     # hängt der Neustart, wird er nach so langer Zeit erzwungen
-ZUSTAND_ALLE_S = 10.0
+ZUSTAND_ALLE_S = 60.0
 ZELLEN_ZUSAMMEN_S = 600.0               # Wechsel der WLAN-Funkzelle werden so lange gesammelt und als eine Zeile protokolliert
 
 
@@ -105,7 +105,7 @@ class System:
     def daten_pruefen(self, pfad):
         """Leer = in Ordnung, sonst der Grund."""
         if not self.ausfuehren(["mountpoint", "-q", pfad], 10):
-            return "nicht eingehängt"
+            return "nicht eingehängt" if self.in_fstab(pfad) else ""      # ohne Eintrag ist hier kein Datenträger vorgesehen: nie deswegen neu starten
         opts = (self._aus(["findmnt", "-no", "OPTIONS", pfad]) or "").strip().split(",")
         if "ro" in opts or "emergency_ro" in opts:
             return "nur lesbar eingehängt (%s)" % ",".join(opts)
@@ -114,6 +114,13 @@ class System:
             return "Schreibtest fehlgeschlagen"
         v = self._aus(["timeout", "8", "cat", t], 12)
         return "" if v and v.strip() else "Lesetest fehlgeschlagen"
+
+    def in_fstab(self, pfad, fstab="/etc/fstab"):
+        try:
+            with open(fstab, encoding="utf-8") as f:
+                return any(z.split()[1:2] == [pfad.rstrip("/")] for z in f if not z.lstrip().startswith("#"))
+        except OSError:
+            return True                                                  # im Zweifel wie bisher prüfen
 
     def sd_pruefen(self, pfad, min_frei_mb):
         """(Grund, Warnung). Grund leer = in Ordnung (Neustart-relevant), Warnung nur bei knappem Platz."""

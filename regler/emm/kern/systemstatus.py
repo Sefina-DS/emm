@@ -125,22 +125,22 @@ def speicher(pfad, mounts=MOUNTS):
 
 def laufwerke(daten, lauf=_lauf, mounts=MOUNTS):
     """Angeschlossene USB- und Wechseldatenträger (Partitionen). `nutzung`: "daten" (hier liegen die EMM-Daten), "eingehaengt", "frei" oder "ohne_dateisystem".
-    `verwendbar`: darf als Datenspeicher übernommen werden (ext4, nicht eingehängt, die Daten liegen noch auf dem Systemlaufwerk). Es wird nie formatiert."""
+    "rohwerte" (Daten-Stick), "sicherung" (Sicherungs-Stick). `verwendbar`: darf als Stick eingerichtet werden (ext4, nicht eingehängt). Es wird nie formatiert."""
     try:
         d = json.loads(lauf(["lsblk", "-J", "-b", "-o", "NAME,SIZE,FSTYPE,LABEL,UUID,MOUNTPOINT,TRAN,RM,TYPE"]) or "{}")
     except ValueError:
         return []
     ort = (speicher(daten, mounts) or {}).get("ort")
-    getrennt = ort not in (None, "/")
     erg = []
     for platte in d.get("blockdevices", []):
         if platte.get("type") != "disk" or not (platte.get("tran") == "usb" or platte.get("rm") in (True, "1", 1)) or str(platte.get("name", "")).startswith("mmcblk"):
             continue
         for t in platte.get("children") or [platte]:
             mp, fs = t.get("mountpoint"), t.get("fstype")
-            nutzung = "daten" if mp and mp == ort else ("eingehaengt" if mp else ("frei" if fs else "ohne_dateisystem"))
+            rolle = {"/mnt/emmstick": "rohwerte", "/mnt/emmsicherung": "sicherung"}.get(mp)
+            nutzung = rolle or ("daten" if mp and mp == ort else ("eingehaengt" if mp else ("frei" if fs else "ohne_dateisystem")))
             erg.append({"geraet": "/dev/" + t["name"], "groesse_b": int(t.get("size") or 0), "dateisystem": fs, "name": t.get("label"), "uuid": t.get("uuid"),
-                        "ort": mp, "nutzung": nutzung, "verwendbar": nutzung == "frei" and fs == "ext4" and bool(t.get("uuid")) and not getrennt})
+                        "ort": mp, "nutzung": nutzung, "verwendbar": nutzung == "frei" and fs == "ext4" and bool(t.get("uuid"))})
     return erg
 
 

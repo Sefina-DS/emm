@@ -127,15 +127,15 @@ class Verwendung(unittest.TestCase):
         self.merke()
         self.assertIsNone(akkuwerte.kapazitaet_kwh(self.d))
 
-    def test_hinweis_bei_widerspruch(self):
+    def test_ladestand_des_geraets_gilt_ohne_warnung(self):
         self.merke()
-        self.assertEqual(akkuwerte.hinweise(self.d, 1100), ["Akku Akku: Ladestand unsicher. Einmal ganz vollladen."])
+        self.assertEqual(akkuwerte.hinweise(self.d, 1100), [])                     # Ah des BMS passen nicht: kein Hinweis
         d = akkuwerte.details(self.d, 1100)[0]
         self.assertEqual((d["soc"], d["soc_nach_ah"], d["soc_bms"]), (25.0, 69, 92))
+        akkuwerte.merke(self.d, [{"name": "Akku", "soc": 50.0, "installiert_ah": 280.0, "sperrt_laden": 1.0}], 1000)
+        self.assertEqual(akkuwerte.hinweise(self.d, 1100), ["Akku Akku: Das BMS sperrt gerade das Laden."])
         self.assertEqual(akkuwerte.hinweise(self.d, 5000), [])                     # veraltet
         self.assertIn("hinweis", [m["stufe"] for m in stoerungen.aktuell(self.d, 1100)])
-        self.merke(soc=70.0)
-        self.assertEqual(akkuwerte.hinweise(self.d, 1100), [])
 
 
 if __name__ == "__main__":

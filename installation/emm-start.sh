@@ -15,7 +15,7 @@
 # Einstellungen (Umgebungsvariablen, alle freiwillig):
 #   KANAL=auto|stable|beta   Welche Releases in Frage kommen (Vorgabe auto: das neueste stabile, gibt es keines, das neueste Beta)
 #   VERSION=0.1.0-beta.27    genau diese Version statt der neuesten
-#   PORT, ZEITZONE, WATCHDOG, SHELLY, DATENTRAEGER, LOG_AUF_DATENTRAEGER, WLAN_REGION, ZUSATZDIENSTE, WLAN_STABIL   werden an den Installer weitergegeben (siehe installation/LIESMICH.md)
+#   PORT, ZEITZONE, WATCHDOG, SHELLY, WLAN_REGION, ZUSATZDIENSTE, WLAN_STABIL   werden an den Installer weitergegeben (siehe installation/LIESMICH.md)
 #   EMM_REPO=besitzer/name   anderes Repository (Vorgabe Sefina-DS/emm)
 #   GITHUB_TOKENDATEI=<Datei>   nur für ein privates Repository: Datei mit dem lesenden Token (Rechte 600, Inhalt {"token": "..."} oder nur der Token);
 #                               er wird nie ausgegeben und nie in einer Befehlszeile übergeben

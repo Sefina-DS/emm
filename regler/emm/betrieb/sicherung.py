@@ -11,12 +11,15 @@ import datetime
 import http.client
 import json
 import os
+import sqlite3
 import ssl
 import time
 import urllib.parse
 import urllib.request
 import uuid
 from emm.kern import stammdaten
+from emm.kern import archivdb
+from emm.kern import speicherorte
 
 RETRY_S = 1800              # nach einem Fehlversuch frühestens nach so langer Zeit wieder; verdoppelt sich mit jedem weiteren
 RETRY_MAX_S = 6 * 3600
@@ -211,8 +214,13 @@ def dateien_planen(datenpfad, ordner, heute=None):
     unvollständige Kopie neben der fertigen `.gz` auf der NAS liegen bleiben. Sie kommen in der nächsten Sicherung."""
     heute = heute or datetime.date.today().isoformat()
     ergebnis = []
+    quellen = []                                                 # (Ordner, Name auf der NAS oder None: Pfad unter dem Datenordner)
     for o in [x for x in ordner.split(",") if x]:
-        wurzel = os.path.join(datenpfad, o)
+        quellen.append((os.path.join(datenpfad, o), None))
+        if o == "poll":                                          # Rohwerte auf dem Daten-Stick (nicht die im Arbeitsspeicher)
+            quellen += [(r, o) for r in speicherorte.roh_ordner(datenpfad)
+                        if os.path.normpath(r) != os.path.normpath(speicherorte.poll_ordner(datenpfad)) and not r.replace("\\", "/").startswith("/run/")]
+    for wurzel, als in quellen:
         for pfad, _, namen in os.walk(wurzel):
             for n in namen:
                 if n.endswith(AUSGESCHLOSSEN) or heute in n:
@@ -222,7 +230,8 @@ def dateien_planen(datenpfad, ordner, heute=None):
                     st = os.stat(voll)
                 except OSError:
                     continue
-                ergebnis.append((os.path.relpath(voll, datenpfad).replace(os.sep, "/"), voll, st.st_size, st.st_mtime))
+                rel = os.path.relpath(voll, datenpfad) if als is None else os.path.join(als, os.path.relpath(voll, wurzel))
+                ergebnis.append((rel.replace(os.sep, "/"), voll, st.st_size, st.st_mtime))
     ergebnis.sort()
     return ergebnis
 
@@ -257,7 +266,16 @@ def ziel(konfig, rel):
 def lauf(konfig, nas, manifest, manifest_pfad=None, jetzt=time.time, fortschritt=None, heute=None):
     """Überträgt alles Neue oder Geänderte. `nas` ist eine verbundene Sitzung. Rückgabe: Ergebnis-Dictionary."""
     start = jetzt()
-    plan = dateien_planen(konfig["allgemein"]["datenpfad"], konfig["allgemein"]["ordner"], heute)
+    daten, ordner = konfig["allgemein"]["datenpfad"], konfig["allgemein"]["ordner"]
+    db_fehler = None
+    if archivdb.monate(daten):
+        # Vom Archiv geht eine saubere Kopie mit, dazu die frühere Tagesablage; beides unabhängig von der gewählten Ordnerliste.
+        try:
+            archivdb.sichern(daten, os.path.join(daten, "db", "sicherung"))
+        except (OSError, sqlite3.Error) as e:
+            db_fehler = "Datenbank: %s" % e
+        ordner = ",".join([ordner, "db/sicherung", "statistik"])
+    plan = dateien_planen(daten, ordner, heute)
     offen = [p for p in plan if manifest.get(p[0]) != [p[2], int(p[3])]]
     erg = {"start": start, "geplant": len(offen), "gesamt": len(plan), "hochgeladen": 0, "bytes": 0, "fehler_anzahl": 0, "fehler": [], "abgebrochen": False}
     hintereinander = 0
@@ -288,6 +306,9 @@ def lauf(konfig, nas, manifest, manifest_pfad=None, jetzt=time.time, fortschritt
         manifest_schreiben(manifest_pfad, manifest)
     erg["fehler"] = erg["fehler"][:5]
     erg["ende"] = jetzt()
+    if db_fehler:
+        erg["fehler_anzahl"] += 1
+        erg["fehler"] = [db_fehler] + erg["fehler"][:4]
     erg["ok"] = erg["fehler_anzahl"] == 0
     erg["meldung"] = ("%d Dateien (%.1f MB) übertragen, %d unverändert" % (erg["hochgeladen"], erg["bytes"] / 1e6, len(plan) - len(offen))
                       if erg["ok"] else "%d von %d Dateien fehlgeschlagen: %s" % (erg["fehler_anzahl"], len(offen), erg["fehler"][0] if erg["fehler"] else ""))

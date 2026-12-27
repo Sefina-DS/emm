@@ -102,6 +102,12 @@ def main(argv):
     if len(argv) > 1 and argv[1] == "lastautomatik":
         from emm.kern import lastautomatik
         return lastautomatik.main(argv[2:])
+    if len(argv) > 1 and argv[1] == "archiv":
+        from emm.betrieb import archiv
+        return archiv.main(argv[2:])
+    if len(argv) > 1 and argv[1] == "ausgabe":
+        from emm.betrieb import ausgabe
+        return ausgabe.main(argv[2:])
     if len(argv) > 1 and argv[1] == "eebus":
         from emm.betrieb import eebus_start
         return eebus_start.main(argv[2:])

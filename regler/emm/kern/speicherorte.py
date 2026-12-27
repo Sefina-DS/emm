@@ -1,0 +1,103 @@
+"""Wo die Rohwerte (Abfragedateien) und die Datenbank liegen. Nur diese Stelle baut Pfade dafür (plaene/PLAN_SPEICHERUNG.md).
+
+Ohne weitere Angabe liegen die Rohwerte wie bisher in `<daten>/poll`, eine Datei je Gerät und Tag. Liegt für den Standard-Datenordner eine Statusdatei
+`/run/emm/speicher.json` vor (`{"roh": <Ordner>, "stunden": true|false}`), wird dorthin geschrieben, mit `stunden` eine Datei je Gerät und Stunde.
+Gelesen wird immer aus beiden Orten, mit und ohne Stunde, gepackt und ungepackt."""
+import datetime
+import fnmatch
+import json
+import os
+import re
+
+DATEN = "/mnt/emmdata/data"
+STATUS = "/run/emm/speicher.json"
+_NAME = re.compile(r"^(?P<art>.+)_(?P<tag>\d{4}-\d{2}-\d{2})(?:_(?P<stunde>\d{2}))?\.jsonl(?P<gz>\.gz)?$")
+_status = {"stand": None, "wert": None}
+
+
+def status():
+    """Inhalt der Statusdatei oder None; neu gelesen nur, wenn sie sich geändert hat."""
+    try:
+        st = os.stat(STATUS)
+        stand = (STATUS, st.st_mtime_ns, st.st_size)
+        if _status["stand"] != stand:
+            with open(STATUS, encoding="utf-8") as f:
+                wert = json.load(f)
+            _status["stand"], _status["wert"] = stand, wert if isinstance(wert, dict) else None
+        return _status["wert"]
+    except (OSError, ValueError):
+        return None
+
+
+def _standard(daten):
+    return os.path.normpath(daten) == os.path.normpath(DATEN)
+
+
+def poll_ordner(daten):
+    return os.path.join(daten, "poll")
+
+
+def db_ordner(daten):
+    return os.path.join(daten, "db")
+
+
+def roh_ordner(daten):
+    """Ordner mit Rohwerten: zuerst der, in den gerade geschrieben wird, dahinter `<daten>/poll`, falls das ein anderer ist."""
+    s = status() if _standard(daten) else None
+    erg = [s["roh"]] if s and s.get("roh") else []
+    if not erg or os.path.normpath(erg[0]) != os.path.normpath(poll_ordner(daten)):
+        erg.append(poll_ordner(daten))
+    return erg
+
+
+def teile(name):
+    """(Gerät, Tag, Stunde oder None) eines Dateinamens oder None, wenn es keine Rohdatei ist."""
+    m = _NAME.match(name)
+    return (m.group("art"), m.group("tag"), m.group("stunde")) if m else None
+
+
+def dateien(daten, art, tag):
+    """Vorhandene Rohdateien eines Geräts an einem Tag, älteste zuerst. `art` darf Platzhalter wie `*` enthalten."""
+    erg = []
+    for ordner in roh_ordner(daten):
+        try:
+            namen = os.listdir(ordner)
+        except OSError:
+            continue
+        for n in namen:
+            m = _NAME.match(n)
+            if m and m.group("tag") == tag and fnmatch.fnmatchcase(m.group("art"), art):
+                erg.append((m.group("art"), m.group("stunde") or "", n, os.path.join(ordner, n)))
+    return [e[3] for e in sorted(erg)]
+
+
+def datei(daten, art, tag):
+    """Jüngste ungepackte Datei eines Geräts an einem Tag (für „nur das Ende lesen“). Gibt es keine, der übliche Pfad, auch wenn er fehlt."""
+    offen = [p for p in dateien(daten, art, tag) if not p.endswith(".gz")]
+    return offen[-1] if offen else os.path.join(poll_ordner(daten), "%s_%s.jsonl" % (art, tag))
+
+
+def tage(daten, art):
+    """Tage, zu denen es Rohdateien eines Geräts gibt."""
+    erg = set()
+    for ordner in roh_ordner(daten):
+        try:
+            namen = os.listdir(ordner)
+        except OSError:
+            continue
+        for n in namen:
+            m = _NAME.match(n)
+            if m and m.group("art") == art:
+                erg.add(m.group("tag"))
+    return erg
+
+
+def schreib_datei(out, art, zeit):
+    """Datei, an die ein Kommunikator eine Zeile anhängt. `out` ist sein Zielordner; beim Standardziel entscheidet die Statusdatei über Ordner und
+    Stundenteilung. `zeit`: Sekunden seit 1970 oder ISO-Text `JJJJ-MM-TTThh:...`."""
+    text = zeit if isinstance(zeit, str) else datetime.datetime.fromtimestamp(zeit).isoformat()
+    s = status() if os.path.normpath(out) == os.path.normpath(poll_ordner(DATEN)) else None
+    if not s or not s.get("roh"):
+        return os.path.join(out, "%s_%s.jsonl" % (art, text[:10]))
+    stunde = "_" + text[11:13] if s.get("stunden") else ""
+    return os.path.join(s["roh"], "%s_%s%s.jsonl" % (art, text[:10], stunde))

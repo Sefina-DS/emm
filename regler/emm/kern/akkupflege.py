@@ -21,6 +21,7 @@ Einstellungen `konfig/akkupflege.json` (schreibt die Oberfläche): {"aktiv": fal
 Ladung steht dort **vor** dem Umschalten, damit sie nach einem Neustart weiterläuft oder zurückgestellt wird."""
 import json
 import os
+from emm.kern import archivdb
 
 TAG_S = 86400.0
 TAGE_VORGABE, TAGE_MIN, TAGE_MAX = 30, 7, 180
@@ -359,11 +360,14 @@ def _tag_auswerten(pfad):
 def laut_ladestand(daten):
     """Für Akkus, die kein Kommunikator selbst verfolgt: wann stand der vom BMS gemeldete Ladestand zuletzt auf 100 %? Aus den abgelegten Tageskurven (`statistik/`),
     also rückwirkend und bis gestern. `None`, wenn es keine Ladestandwerte gibt, sonst {"zuletzt": Zeit oder None, "seit_tag": erster ausgewerteter Tag}."""
+    aus_archiv, seit = archivdb.letzter_ladestand(daten, 99.5)
+    if aus_archiv is not None:
+        return {"zuletzt": aus_archiv, "seit_tag": seit}
     ordner = os.path.join(daten, "statistik")
     try:
         namen = sorted(n for n in os.listdir(ordner) if n.startswith("tag_") and n.endswith(".json"))
     except OSError:
-        return None
+        return None if seit is None else {"zuletzt": None, "seit_tag": seit}
     erster = None
     for name in reversed(namen):
         try:
@@ -374,6 +378,7 @@ def laut_ladestand(daten):
             erster = name[4:14]
             if zuletzt is not None:
                 return {"zuletzt": zuletzt, "seit_tag": erster}
+    erster = min((t for t in (erster, seit) if t), default=None)
     return None if erster is None else {"zuletzt": None, "seit_tag": erster}
 
 

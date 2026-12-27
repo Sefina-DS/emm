@@ -301,5 +301,18 @@ class AlteEinstellungen(unittest.TestCase):
         self.assertEqual(len(fehler), 3)
 
 
+class Fstab(unittest.TestCase):
+    def test_ohne_eintrag_wird_ein_fehlender_datentraeger_nicht_gemeldet(self):
+        import tempfile
+        d = tempfile.mkdtemp()
+        p = os.path.join(d, "fstab")
+        with open(p, "w", encoding="utf-8") as f:
+            f.write("# /mnt/alt\nUUID=a /mnt/emmdata ext4 defaults 0 2\n")
+        s = W.System()
+        self.assertTrue(s.in_fstab("/mnt/emmdata", p))
+        self.assertFalse(s.in_fstab("/mnt/alt", p))
+        self.assertFalse(s.in_fstab("/mnt/emmstick", p))
+
+
 if __name__ == "__main__":
     unittest.main()

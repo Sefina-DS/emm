@@ -9,6 +9,7 @@ Dieses Modul liest nur die Aufzeichnung und sendet nichts.
 """
 import time
 
+from emm.kern import speicherorte
 from emm.kern import geraetedaten, treiberregister
 
 FRISCH_S = 120
@@ -38,7 +39,7 @@ def _shelly(daten, ip):
     """Letzte Aufzeichnung eines Shelly-Zählers (`poll/zaehler_<Tag>.jsonl`, Zeilen mit `netz_w`, Bezug positiv; hier wie bei den anderen Kandidaten
     Einspeisung positiv). None, solange nichts aufgezeichnet wird (der Abfrager liest nur den gewählten Zähler)."""
     import datetime, json, os
-    pfad = os.path.join(daten, "poll", "zaehler_%s.jsonl" % datetime.date.today().isoformat())
+    pfad = speicherorte.datei(daten, "zaehler", datetime.date.today().isoformat())
     try:
         with open(pfad, "rb") as f:
             f.seek(0, 2)

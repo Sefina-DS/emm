@@ -1,0 +1,17 @@
+[Unit]
+Description=EMM Ausgabe (Werte in eine externe Datenbank schieben, ab Werk aus)
+After=local-fs.target network-online.target
+RequiresMountsFor=/mnt/emmdata
+
+[Service]
+User=emm
+UMask=0002
+WorkingDirectory=/opt/emm
+ExecStart=/usr/bin/python3 -m emm ausgabe
+Restart=always
+RestartSec=60
+Nice=15
+SyslogIdentifier=emm-ausgabe
+
+[Install]
+WantedBy=multi-user.target

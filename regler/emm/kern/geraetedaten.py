@@ -9,6 +9,7 @@ import gzip
 import json
 import os
 
+from emm.kern import speicherorte
 from emm.kern import treiberregister
 
 LESE_BYTES = 800_000          # Ende der Tagesdatei; reicht für über 100 Abfragerunden
@@ -68,10 +69,7 @@ def aus_aufzeichnung(daten, art, jetzt=None, mit_serie=False, tief=False):
     kfc, kstart = kennung_ort
     for tage_zurueck in (0, 1):
         tag = (jetzt - datetime.timedelta(days=tage_zurueck)).strftime("%Y-%m-%d")
-        for endung in ("", ".gz"):
-            pfad = os.path.join(daten, "poll", "%s_%s.jsonl%s" % (art, tag, endung))
-            if not os.path.exists(pfad):
-                continue
+        for pfad in reversed(speicherorte.dateien(daten, art, tag)):
             kennung = leistung = None
             for zeile in reversed(_zeilen_ende(pfad)):
                 try:
@@ -124,10 +122,7 @@ def letzte_zeilen(daten, art, fc, start, anzahl, n=1, jetzt=None):
     erg = []
     for tage_zurueck in (0, 1):
         tag = (jetzt - datetime.timedelta(days=tage_zurueck)).strftime("%Y-%m-%d")
-        for endung in ("", ".gz"):
-            pfad = os.path.join(daten, "poll", "%s_%s.jsonl%s" % (art, tag, endung))
-            if not os.path.exists(pfad):
-                continue
+        for pfad in reversed(speicherorte.dateien(daten, art, tag)):
             marke = '"addr": %d,' % start                       # grobe Vorauswahl, spart das Zerlegen fast aller Zeilen
             for zeile in reversed(_zeilen_ende(pfad)):
                 if marke not in zeile:

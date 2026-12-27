@@ -1,12 +1,11 @@
 """Vom Gerät gelesene Akkuwerte (`bericht/akku_gelesen.json`): der zuletzt gelesene Stand je Akku, damit er auch nach Mitternacht oder bei kurzem Ausfall gilt.
-Liefert die wirksame Akkugröße und den Hinweis, wenn Ladestand und entnommene Amperestunden nicht zusammenpassen. Geschrieben wird nur vom lesenden Dienst."""
+Liefert die wirksame Akkugröße und die Hinweise, wenn das BMS das Laden oder Entladen sperrt. Der Ladestand des Geräts gilt. Geschrieben wird nur vom lesenden Dienst."""
 import json
 import os
 import time
 
 from emm.kern import geraeteregister
 
-ABWEICHUNG_PROZENT = 15.0
 HINWEIS_MAX_ALTER_S = 900.0
 FELDER = ("installiert_kwh", "installiert_ah", "entnommen_ah", "soc_bms", "zellen", "zelle_min_v", "zelle_max_v", "zelle_min", "zelle_max", "temp_min_c", "temp_max_c",
           "sperrt_laden", "sperrt_entladen")
@@ -67,9 +66,6 @@ def hinweise(daten, t=None):
     """Nur was der Betreiber wissen muss, als kurze Sätze; die Zahlen stehen in `details`."""
     erg = []
     for name, a in _frisch(daten, time.time() if t is None else t):
-        rest, soc = _rest_prozent(a), a.get("soc")
-        if rest is not None and isinstance(soc, (int, float)) and abs(soc - rest) > ABWEICHUNG_PROZENT:
-            erg.append("Akku %s: Ladestand unsicher. Einmal ganz vollladen." % name)
         if a.get("sperrt_laden"):
             erg.append("Akku %s: Das BMS sperrt gerade das Laden." % name)
         if a.get("sperrt_entladen"):

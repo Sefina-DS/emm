@@ -18,6 +18,8 @@ NoNewPrivileges=yes
 ProtectSystem=strict
 ProtectHome=yes
 ReadWritePaths=/mnt/emmdata/data
+# Rohwerte ohne USB-Stick liegen im Arbeitsspeicher (/run/emm/roh)
+ReadWritePaths=-/run/emm -/mnt/emmstick
 
 [Install]
 WantedBy=multi-user.target

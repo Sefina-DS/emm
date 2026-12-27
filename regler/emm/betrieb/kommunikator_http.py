@@ -31,6 +31,7 @@ import time
 import tomllib
 import types
 
+from emm.kern import speicherorte
 from emm import version
 from emm.betrieb import kommunikator as km
 from emm.betrieb import zaehlerausgang
@@ -173,7 +174,7 @@ class HttpKommunikator(km.Kommunikator):
             if self.probe:
                 self.letzte_zeilen.append(z)
             else:
-                datei = os.path.join(self.k.out, "%s_%s.jsonl" % (z["dev"], z["t"][:10]))
+                datei = speicherorte.schreib_datei(self.k.out, z["dev"], z["t"])
                 with open(datei, "a", encoding="utf-8") as f:
                     f.write(json.dumps(z, ensure_ascii=False) + "\n")
         return zeilen[0] if zeilen else None

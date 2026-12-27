@@ -15,6 +15,7 @@ import threading
 import time
 import urllib.parse
 import urllib.request
+from emm.kern import speicherorte
 
 DATEI_NAME = "lasten.json"
 PORT = 80                       # in Tests änderbar
@@ -600,7 +601,8 @@ def _zaehler_phasen_sprung(t_ein, p_last, ordner=None):
         except OSError:
             continue
     # Seit der DataHub den Zähler nicht mehr abfragt, kommt er aus dem Abfrager (poll/zaehler_<Tag>.jsonl, rund 1 s Takt, "ts" mit Sekundenbruchteilen)
-    for fn in sorted(glob.glob(os.path.join(_poll_ordner(ordner), "zaehler_*.jsonl*")))[-2:]:
+    daten = os.path.dirname(_poll_ordner(ordner))
+    for fn in [p for t in sorted(speicherorte.tage(daten, "zaehler"))[-2:] for p in speicherorte.dateien(daten, "zaehler", t)][-2:]:
         try:
             f = gzip.open(fn, "rt") if fn.endswith(".gz") else open(fn, "r")
             with f:
@@ -682,7 +684,7 @@ def _zaehler_reihe(daten, t_ein):
     Chint (Block ab 0x2000). Nur Lesen."""
     import struct
     erg = []
-    pfad = os.path.join(daten, "poll", "zaehler_%s.jsonl" % datetime.date.fromtimestamp(t_ein).isoformat())
+    pfad = speicherorte.datei(daten, "zaehler", datetime.date.fromtimestamp(t_ein).isoformat())
     try:
         with open(pfad, "rb") as f:
             f.seek(0, 2)

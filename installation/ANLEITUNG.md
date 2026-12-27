@@ -39,15 +39,9 @@ Das Skript zeigt zuerst, welche Version es installieren würde und was es tun wi
 
 Möchten Sie vorher nur sehen, was passieren würde: `sudo sh emm-start.sh --pruefen`. Dabei wird nichts verändert.
 
-### Mit USB-Stick oder Festplatte (empfohlen)
+### Speicher: SD-Karte genügt, ein USB-Stick wird empfohlen
 
-Eine SD-Karte hält dauerhaftes Schreiben schlecht aus. Darum empfehlen wir, die Daten und die Logs auf einen USB-Stick oder eine Festplatte zu legen. Der Datenträger muss **schon formatiert** sein (zum Beispiel ext4); EMM formatiert nie etwas. Den Namen sehen Sie mit `lsblk -f` (zum Beispiel `/dev/sda1`). Dann starten Sie die Installation so:
-
-```
-sudo DATENTRAEGER=/dev/sda1 sh emm-start.sh
-```
-
-Das Skript trägt den Datenträger **mit seiner Kennung (UUID)** in `/etc/fstab` ein (mit `nofail`, der Pi startet also auch ohne ihn) und hängt ihn nach `/mnt/emmdata` ein. `/var/log` liegt per Bind-Mount ebenfalls dort (abschaltbar mit `LOG_AUF_DATENTRAEGER=nein`). Ist `/mnt/emmdata` schon voll mit Dateien und kein Datenträger, bricht das Skript ab, damit nichts verdeckt wird.
+EMM läuft auch nur mit der SD-Karte: Die Messwerte im Sekundentakt liegen dann im Arbeitsspeicher, dauerhaft gespeichert werden Fünf-Minuten-Werte und Tagesbilanzen in einer Datenbank. Wer die Sekundenwerte sieben Tage behalten will, steckt einen USB-Stick ein (**32 GB** reichen für Jahre) und richtet ihn nach der Installation in der Oberfläche ein, siehe „Netzwerk und Datenspeicher“.
 
 Außerdem legt die Installation eine Journal-Begrenzung an (höchstens 1 GB, drei Monate, bleibt nach einem Neustart) und setzt bei Zeitzonen in Deutschland, Österreich und der Schweiz die WLAN-Region (`WLAN_REGION=DE`, wirkt nach dem nächsten Start; nur wenn ein WLAN-Gerät vorhanden ist). Prognose, Lastautomatik, Sicherung und Log-Pflege werden mit eingeschaltet (`ZUSATZDIENSTE=nein` lässt sie aus). Sie tun zunächst nichts: Die Prognose wartet auf den Standort, die Lastautomatik schaltet nichts ohne Ihr Einschalten und freigegebene Lasten, die Sicherung überträgt erst mit „Sicherung aktiv“ und Ihren NAS-Angaben, die Log-Pflege komprimiert nachts alte Dateien. Stand: nur mit Attrappen getestet, noch nicht auf einem frisch aufgesetzten Pi.
 
@@ -97,7 +91,20 @@ Ohne eingerichtete Last läuft die Lastautomatik nicht, und das ist richtig so: 
 
 Unter Einstellungen, System, stehen die Verbindung (WLAN-Name, IP-Adresse, Subnetzmaske, Gateway) und die Laufwerke. Die Schnittstellen erkennt EMM selbst; bei der „Fehlerbehandlung“ werden nur Ein/Aus und Zeiten eingestellt.
 
-**USB-Stick als Datenspeicher** (schont die SD-Karte): Stick einstecken, unter System, Speicher, „Als Datenspeicher verwenden“. Der Stick muss mit ext4 formatiert und leer sein (oder schon EMM-Daten enthalten). EMM formatiert nie etwas; die bisherigen Daten bleiben als Kopie auf der SD-Karte.
+**USB-Stick** (schont die SD-Karte): Stick einstecken, unter System, Speicher eine Rolle wählen. Er muss mit ext4 formatiert und leer sein (oder schon von EMM stammen); EMM formatiert nie etwas, Konfiguration und Datenbank bleiben auf der SD-Karte.
+
+- **Daten-Stick:** Die Messwerte im Sekundentakt werden auf den Stick geschrieben, dazu täglich eine Kopie der Datenbank. Wird er gezogen, ist voll oder defekt, schreibt EMM in den Arbeitsspeicher weiter; ist er wieder da, werden die noch vorhandenen Stunden (höchstens die letzten zwei bis drei) nachgetragen. Vor dem Abziehen „Entfernen“ wählen.
+- **Sicherungs-Stick:** täglich eine Sicherung von Einstellungen, Berichten und Datenbank, ohne Zugangsdaten. Nach einer Neuinstallation: Stick einstecken, „Als Sicherungs-Stick verwenden“, dann „Sicherung einspielen“.
+
+**Externe Datenbank** (freiwillig): unter System, Speicher kann EMM seine Werte zusätzlich in eine eigene InfluxDB schreiben, je 5 Minuten, Stunde oder Tag. War sie nicht erreichbar, wird nachgeholt.
+
+**Liegen bei dir noch alle Daten auf dem Stick** (ältere Installation mit `DATENTRAEGER`)? Alles läuft so weiter. Wer auf die neue Aufteilung wechseln möchte (Einstellungen und Datenbank auf die SD-Karte, Stick nur noch für die Sekundenwerte), prüft zuerst:
+
+```
+sudo python3 /opt/emm-update/emm_umhaengen.py
+```
+
+Meldet die Prüfung „Bereit“, hängt `--ausfuehren` um. EMM hält dabei kurz an, geschaltete Lasten gehen aus. Scheitert ein Schritt, wird der alte Zustand wiederhergestellt; `--zurueck` macht den Umzug auch später rückgängig. Auf dem Stick wird nichts gelöscht.
 
 ## Wenn etwas nicht klappt
 

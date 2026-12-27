@@ -11,8 +11,7 @@
 # Festes Layout: Daten unter /mnt/emmdata/data (ein Datenträger dort eingehängt oder einfach ein Ordner), Programme unter /opt, Konfiguration unter /etc/emm.
 # Alle Dienste laufen als Benutzer `emm` (kein Betriebsbenutzer `solax` mehr). Die Units `emm-sicherung`, `emm-log-pflege`, `emm-solax-*` und `emm-poller@` werden hier nur
 # angelegt, nicht aktiviert; die Uhr der Wechselrichter und die Beobachtung ihrer Einstellungen übernimmt der Kommunikator (siehe ANLEITUNG, RS485-Adapter).
-# Datenträger (empfohlen: USB-Stick oder Festplatte statt SD-Karte): DATENTRAEGER=/dev/sda1 oder DATENTRAEGER=UUID=<uuid>, ein BEREITS formatierter Datenträger (es wird nie
-# formatiert). Er wird per UUID mit `nofail` nach /mnt/emmdata eingehängt, /var/log liegt per Bind-Mount darauf (LOG_AUF_DATENTRAEGER=nein schaltet das ab).
+# Die Daten liegen immer auf dem Systemlaufwerk (/mnt/emmdata/data). Ein USB-Stick für Rohwerte oder Sicherung wird nach der Installation in der Oberfläche eingerichtet.
 # ZUSATZDIENSTE=ja (Vorgabe) startet Prognose, Lastautomatik, Sicherung, Log-Pflege und den EEBUS-Dienst (Empfang aus). Alle sind im Ausgangszustand untätig: die Prognose wartet auf den Standort, die Lastautomatik
 # schaltet nichts ohne `aktiv` und freigegebene Lasten, die Sicherung überträgt erst mit „Sicherung aktiv“ und NAS-Angaben. ZUSATZDIENSTE=nein lässt sie aus.
 # WLAN_REGION=DE setzt die WLAN-Region (Vorgabe: aus der Zeitzone, nur für Europe/Berlin und ähnliche; sonst nichts).
@@ -29,7 +28,6 @@ SHELLY="${SHELLY:-ja}"
 ENTWICKLUNG="${ENTWICKLUNG:-nein}"
 DATENTRAEGER="${DATENTRAEGER:-}"
 ZUSATZDIENSTE="${ZUSATZDIENSTE:-ja}"
-LOG_AUF_DATENTRAEGER="${LOG_AUF_DATENTRAEGER:-ja}"
 WLAN_STABIL="${WLAN_STABIL:-ja}"
 case "$ZEITZONE" in Europe/Berlin|Europe/Vienna|Europe/Zurich) WLAN_REGION_VORGABE=DE;; *) WLAN_REGION_VORGABE="";; esac
 WLAN_REGION="${WLAN_REGION:-$WLAN_REGION_VORGABE}"
@@ -47,7 +45,6 @@ eigner() { [ -n "$W" ] || chown "$@"; }
 [ -n "$W" ] || [ "$(id -u)" = 0 ] || fehler "Bitte als root ausführen"
 case "$PORT" in ''|*[!0-9]*) fehler "PORT muss eine Zahl sein";; esac
 [ "$PORT" -ge 1 ] && [ "$PORT" -le 65535 ] || fehler "PORT außerhalb 1 bis 65535"
-case "$LOG_AUF_DATENTRAEGER" in ja|nein) ;; *) fehler "LOG_AUF_DATENTRAEGER: ja oder nein";; esac
 case "$WLAN_REGION" in ''|[A-Z][A-Z]) ;; *) fehler "WLAN_REGION: zwei Großbuchstaben (zum Beispiel DE)";; esac
 case "$WLAN_STABIL" in ja|nein) ;; *) fehler "WLAN_STABIL: ja oder nein";; esac
 case "$WATCHDOG$SHELLY$ENTWICKLUNG$ZUSATZDIENSTE" in *[!a-z]*) fehler "WATCHDOG, SHELLY, ENTWICKLUNG und ZUSATZDIENSTE: ja oder nein";; esac
@@ -94,41 +91,9 @@ if [ -z "$W" ]; then
 fi
 
 echo "== Datenträger"
-FSTAB="$W/etc/fstab"
-if [ -z "$DATENTRAEGER" ]; then
-  echo "Kein Datenträger angegeben (DATENTRAEGER=...). Daten und Logs liegen auf dem Systemlaufwerk; empfohlen ist ein USB-Stick oder eine Festplatte."
-else
-  case "$DATENTRAEGER" in
-    UUID=*) UUID="${DATENTRAEGER#UUID=}";;
-    /dev/*) UUID="$(nur_system blkid -s UUID -o value "$DATENTRAEGER" 2>/dev/null || true)";;
-    *) fehler "DATENTRAEGER: /dev/<gerät> oder UUID=<uuid>";;
-  esac
-  case "$UUID" in ''|*[!A-Za-z0-9-]*) fehler "Von $DATENTRAEGER ließ sich keine UUID lesen (ist der Datenträger formatiert? Es wird nie formatiert)";; esac
-  if [ -n "$W" ]; then DSYS="${DATENTRAEGER_DATEISYSTEM:-ext4}"; else DSYS="$(blkid -s TYPE -o value "/dev/disk/by-uuid/$UUID" 2>/dev/null || true)"; fi
-  [ -n "$DSYS" ] || fehler "Datenträger mit UUID $UUID nicht gefunden oder ohne Dateisystem (es wird nie formatiert)"
-  mkdir -p "$W/etc"
-  touch "$FSTAB"
-  if grep -q "[[:space:]]$W/mnt/emmdata[[:space:]]" "$FSTAB" 2>/dev/null || grep -q "[[:space:]]/mnt/emmdata[[:space:]]" "$FSTAB" 2>/dev/null; then
-    echo "/mnt/emmdata ist schon in der fstab eingetragen: unverändert"
-  else
-    if [ -z "$W" ] && [ -d /mnt/emmdata ] && [ -n "$(ls -A /mnt/emmdata 2>/dev/null)" ] && ! mountpoint -q /mnt/emmdata; then
-      fehler "/mnt/emmdata ist nicht leer und kein Einhängepunkt: Der Datenträger würde die vorhandenen Daten verdecken. Erst sichern oder leeren."
-    fi
-    mkdir -p "$W/mnt/emmdata"
-    printf 'UUID=%s /mnt/emmdata %s defaults,nofail 0 2\n' "$UUID" "$DSYS" >> "$FSTAB"
-    echo "Datenträger UUID=$UUID ($DSYS) nach /mnt/emmdata eingetragen (nofail)"
-    nur_system systemctl daemon-reload
-    nur_system mount /mnt/emmdata || fehler "Der Datenträger ließ sich nicht einhängen"
-  fi
-  if [ "$LOG_AUF_DATENTRAEGER" = ja ] && ! grep -q "[[:space:]]/var/log[[:space:]]" "$FSTAB" 2>/dev/null; then
-    mkdir -p "$W/mnt/emmdata/var-log" "$W/var/log"
-    [ -n "$W" ] || cp -a /var/log/. /mnt/emmdata/var-log/ 2>/dev/null || true
-    printf '/mnt/emmdata/var-log /var/log none bind,nofail 0 0\n' >> "$FSTAB"
-    nur_system systemctl daemon-reload
-    nur_system mount /var/log || echo "Hinweis: /var/log ließ sich nicht per Bind-Mount einhängen (wirkt nach dem nächsten Start)"
-    nur_system systemctl restart systemd-journald >/dev/null 2>&1 || true
-    echo "/var/log liegt auf dem Datenträger (Bind-Mount, nofail)"
-  fi
+# Die Daten liegen immer auf dem Systemlaufwerk. Einen USB-Stick für die Rohwerte oder die Sicherung richtet man in der Oberfläche ein (System, Speicher).
+if [ -n "$DATENTRAEGER" ]; then
+  echo "Hinweis: DATENTRAEGER wird nicht mehr verwendet. Den Stick nach der Installation in der Oberfläche unter System, Speicher einrichten."
 fi
 
 echo "== Journal und WLAN-Region"
@@ -166,6 +131,7 @@ if [ -z "$W" ]; then
   fi
   getent group dialout >/dev/null && usermod -aG dialout "$BENUTZER"
 fi
+mkdir -p "$W/mnt/emmstick" "$W/mnt/emmsicherung"
 mkdir -p "$ETC/kommunikator" "$DATEN/konfig" "$DATEN/poll" "$DATEN/zugaenge" "$UNITS" "$OPT"
 chmod 700 "$DATEN/zugaenge"          # Anmeldung und Gerätezugänge: nur der Dienst selbst
 eigner -R "$BENUTZER:$BENUTZER" "$W/mnt/emmdata" 2>/dev/null || true
@@ -186,6 +152,11 @@ ls "$ETC/kommunikator/"*rs485*.toml >/dev/null 2>&1 || [ -f "$ETC/verbindungen.j
 [ -f "$DATEN/konfig/anlage.json" ] || {
   printf '%s\n' '{"version": 1, "standort": {"breite": null, "laenge": null}, "akku": {"kapazitaet_kwh": 22.0}, "wechselrichter": []}' > "$DATEN/konfig/anlage.json"
   eigner "$BENUTZER:$BENUTZER" "$DATEN/konfig/anlage.json"
+  # Nur bei einer Neuinstallation: alte Rohdateien löschen, sobald ihr Tag in der Datenbank steht (bestehende Anlagen behalten alles).
+  [ -f "$DATEN/konfig/speicher.json" ] || {
+    printf '%s\n' '{"rohdaten": "auto", "roh_tage": 7, "loeschen": true}' > "$DATEN/konfig/speicher.json"
+    eigner "$BENUTZER:$BENUTZER" "$DATEN/konfig/speicher.json"
+  }
 }
 
 echo "== Einspielen (emm-update)"
@@ -261,7 +232,7 @@ if [ -f "$UNITS/emm-shelly-zaehler.service" ]; then
 fi
 
 ZUSATZ=""
-[ "$ZUSATZDIENSTE" = ja ] && ZUSATZ="emm-prognose.service emm-lastautomatik.service emm-sicherung.service emm-log-pflege.timer emm-eebus.service"
+[ "$ZUSATZDIENSTE" = ja ] && ZUSATZ="emm-prognose.service emm-lastautomatik.service emm-sicherung.service emm-log-pflege.timer emm-eebus.service emm-archiv.service emm-ausgabe.service"
 
 echo "== Dienste aktivieren"
 systemctl daemon-reload
