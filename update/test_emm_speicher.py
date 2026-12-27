@@ -11,6 +11,7 @@ sys.path[:0] = [HIER, os.path.join(HIER, "..", "regler")]
 from emm_speicher import Speicher          # noqa: E402
 from emm.betrieb import speicher as anf    # noqa: E402
 from emm.kern import speicherbetrieb       # noqa: E402
+from emm.kern import systemstatus          # noqa: E402
 
 STICK = {"uuid": "aaaa-bbbb", "verwendbar": True}
 
@@ -29,6 +30,83 @@ def schreibe(pfad, text):
 def text(pfad):
     with open(pfad, encoding="utf-8") as f:
         return f.read()
+
+
+class Formatieren(unittest.TestCase):
+    """Formatiert wird nur das angeforderte, freie USB-Laufwerk und nur mit dem eingetippten Wort."""
+    LEER = {"geraet": "/dev/sda1", "groesse_b": 4000, "uuid": "1111-2222", "dateisystem": "vfat", "name": "NEU", "verwendbar": False, "formatierbar": True}
+
+    def setUp(self):
+        self.d = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.d, True)
+        os.makedirs(self.d + "/z/gui")
+        self.befehle, self.liste, self.mounts = [], [dict(self.LEER)], {}
+        self.s = Speicher(self.d + "/z", self.d + "/sys", self.run_, lambda: self.liste, self.d + "/stick.json",
+                          {"daten": self.d + "/mnt/stick", "sicherung": self.d + "/mnt/sicherung"}, self.d + "/run", lambda u: True, self.mounts.get)
+
+    def run_(self, b, timeout=600):
+        self.befehle.append(b)
+        if b[0] == "umount":                            # wie echt: nach dem Aushängen ist der Ordner leer
+            shutil.rmtree(b[-1])
+            os.makedirs(b[-1])
+        if b[0] == "mkfs.ext4":
+            self.liste = [dict(self.LEER, uuid="abcd-ef01", dateisystem="ext4", verwendbar=True)]
+        return "abcd-ef01\n" if b[0] == "blkid" else ""
+
+    def anfordern(self, art, **mehr):
+        anf.anfordern(None, self.liste, self.d + "/z", art=art, geraet="/dev/sda1", groesse_b=4000, **mehr)
+        self.s.durchlauf()
+        return anf.status(self.d + "/z")
+
+    def formatiert(self):
+        return [b for b in self.befehle if b[0].startswith("mkfs")]
+
+    def test_ansehen_liest_nur(self):
+        st = self.anfordern("ansehen")
+        self.assertEqual((st["ansicht"]["dateisystem"], st["ansicht"]["eintraege"]), ("vfat", 0))
+        self.assertIn("ro,nodev,nosuid,noexec", self.befehle[0])
+        self.assertEqual(self.formatiert(), [])
+
+    def test_formatieren_richtet_den_stick_ein(self):
+        st = self.anfordern("formatieren", wort=" Löschen ")
+        self.assertTrue(st["ok"], st)
+        self.assertEqual(self.formatiert(), [["mkfs.ext4", "-F", "-q", "-L", "emm-daten", "/dev/sda1"]])
+        self.assertEqual(lies(self.d + "/stick.json"), {"daten": "abcd-ef01"})
+
+    def test_ohne_wort_passiert_nichts(self):
+        for wort in (None, "", "ja", "loeschen"):
+            with self.assertRaises(anf.SpeicherFehler):
+                self.anfordern("formatieren", wort=wort)
+        self.assertEqual(self.befehle, [])
+
+    def test_belegtes_oder_getauschtes_laufwerk_bleibt(self):
+        anf.anfordern(None, self.liste, self.d + "/z", art="formatieren", geraet="/dev/sda1", groesse_b=4000, wort="löschen")
+        for liste in ([dict(self.LEER, formatierbar=False)], [dict(self.LEER, groesse_b=8000)], []):
+            anf.anfordern(None, [self.LEER], self.d + "/z", art="formatieren", geraet="/dev/sda1", groesse_b=4000, wort="löschen")
+            self.liste = liste
+            self.s.durchlauf()
+            self.assertFalse(anf.status(self.d + "/z")["ok"])
+        self.assertEqual(self.formatiert(), [])
+
+    def test_stick_in_betrieb_wird_nicht_ersetzt(self):
+        self.mounts[self.d + "/mnt/stick"] = ["rw"]
+        self.assertFalse(self.anfordern("formatieren", wort="löschen")["ok"])
+        self.assertEqual(self.formatiert(), [])
+
+
+class Laufwerke(unittest.TestCase):
+    def test_formatierbar_nur_wenn_auf_der_platte_nichts_eingehaengt_ist(self):
+        def teil(name, **mehr):
+            return dict({"name": name, "size": 1, "fstype": "vfat", "mountpoint": None, "type": "part"}, **mehr)
+        baum = {"blockdevices": [
+            {"name": "sda", "type": "disk", "tran": "usb", "children": [teil("sda1")]},
+            {"name": "sdb", "type": "disk", "tran": "usb", "children": [teil("sdb1", mountpoint="/"), teil("sdb2")]},
+            {"name": "sdc", "type": "disk", "tran": "usb", "children": [teil("sdc1", fstype="LVM2_member")]},
+            {"name": "sdd", "type": "disk", "tran": "sata", "rm": False, "children": [teil("sdd1")]},
+            {"name": "mmcblk0", "type": "disk", "rm": True, "children": [teil("mmcblk0p1")]},
+            {"name": "sde", "type": "disk", "tran": "usb", "size": 5, "fstype": None, "mountpoint": None}]}
+        erg = systemstatus.laufwerke(tempfile.gettempdir(), lambda b: json.dumps(baum), mounts=os.devnull)
+        self.assertEqual([l["geraet"] for l in erg if l["formatierbar"]], ["/dev/sda1", "/dev/sde"])
 
 
 class Sticks(unittest.TestCase):

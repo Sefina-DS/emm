@@ -200,7 +200,7 @@ class Umhaengen:
             _json_schreiben(os.path.join(self.stick, "emmstick.json"), {"emm": 1, "rolle": "daten"})
             for n in ("roh", "db-kopie"):
                 os.makedirs(os.path.join(self.stick, n), exist_ok=True)
-                self._besitz_wie(os.path.join(self.stick, "data"), os.path.join(self.stick, n))
+                self._besitz_wie(os.path.join(self.stick, "data", "poll"), os.path.join(self.stick, n))      # der Datenordner selbst kann root gehören, der Archiv-Dienst muss hier schreiben
             for p in self.junge_rohdateien(os.path.join(self.stick, "data")):
                 os.rename(p, os.path.join(self.stick, "roh", os.path.basename(p)))
                 m["roh"].append(os.path.basename(p))

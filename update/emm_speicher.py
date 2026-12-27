@@ -1,8 +1,8 @@
 """Root-Helfer im Dienst `emm-update`: USB-Sticks und der Ort der Rohwerte.
 
 Ein Stick bekommt eine Rolle: `daten` (Rohwerte und eine Kopie der Datenbank, eingehängt unter /mnt/emmstick) oder `sicherung` (tägliche Sicherung,
-/mnt/emmsicherung). Gemerkt wird die UUID in /etc/emm/stick.json. Nur diese Sticks werden je dauerhaft eingehängt; es wird nie formatiert, und ein Stick mit
-fremden Dateien wird abgelehnt. Fehlt der Daten-Stick, ist er voll oder nur noch lesbar, gehen die Rohwerte in den Arbeitsspeicher; ist er wieder da,
+/mnt/emmsicherung). Gemerkt wird die UUID in /etc/emm/stick.json. Nur diese Sticks werden je dauerhaft eingehängt, und ein Stick mit fremden Dateien wird abgelehnt. Von selbst wird nie
+formatiert: nur auf eine Anforderung mit eingetippter Bestätigung, und nur ein USB-Laufwerk, auf dem nichts eingehängt ist. Fehlt der Daten-Stick, ist er voll oder nur noch lesbar, gehen die Rohwerte in den Arbeitsspeicher; ist er wieder da,
 ziehen die Stunden aus dem Arbeitsspeicher auf den Stick. Konfiguration und Datenbank bleiben immer auf dem Systemlaufwerk."""
 import json
 import os
@@ -71,8 +71,8 @@ class Speicher:
             pass
         return None
 
-    def _melden(self, ok, meldung):
-        _json_schreiben(self.status, {"ok": ok, "meldung": meldung, "zeit": self.jetzt()})
+    def _melden(self, ok, meldung, **mehr):
+        _json_schreiben(self.status, dict(mehr, ok=ok, meldung=meldung, zeit=self.jetzt()))
 
     def _besitz(self, pfad):
         if os.name == "posix" and self.run is _run:
@@ -101,6 +101,11 @@ class Speicher:
             if art == "einrichten":
                 self.einrichten(a.get("uuid"), rolle)
                 self._melden(True, "Fertig: Der Stick ist eingerichtet.")
+            elif art == "ansehen":
+                self._melden(True, "", ansicht=self.ansehen(a.get("geraet"), a.get("groesse_b")), fuer=a.get("zeit"))
+            elif art == "formatieren":
+                self.formatieren(a.get("geraet"), a.get("groesse_b"), rolle, a.get("wort"))
+                self._melden(True, "Fertig: Der Stick ist formatiert und eingerichtet.", fuer=a.get("zeit"))
             elif art == "entfernen":
                 self.entfernen(rolle)
                 self._melden(True, "Der Stick kann jetzt abgezogen werden.")
@@ -112,6 +117,51 @@ class Speicher:
         except Exception as ex:
             self._melden(False, "Nicht geklappt: %s" % ex)
         self.zuletzt = 0.0
+
+    def _formatierziel(self, geraet, groesse_b):
+        """Noch einmal selbst nachsehen: dasselbe Gerät, dieselbe Größe, nichts darauf eingehängt."""
+        for l in self.laufwerke():
+            if l.get("geraet") == geraet and l.get("groesse_b") == groesse_b and l.get("formatierbar"):
+                return l
+        raise OSError("Dieses Laufwerk kann nicht formatiert werden")
+
+    def ansehen(self, geraet, groesse_b):
+        """Was geht beim Formatieren verloren? Nur lesend, ohne Dateinamen (den Status sieht auch ein Gast)."""
+        l = self._formatierziel(geraet, groesse_b)
+        info = {"geraet": geraet, "groesse_b": groesse_b, "dateisystem": l.get("dateisystem"), "name": l.get("name"), "eintraege": None, "belegt_mb": None, "rolle": None}
+        if not l.get("dateisystem"):
+            return info
+        probe = tempfile.mkdtemp(prefix="emm-usb-")
+        try:
+            try:
+                self.run(["mount", "-o", "ro,nodev,nosuid,noexec", geraet, probe])
+            except OSError:
+                return info                             # nicht lesbar: die Oberfläche sagt das so
+            try:
+                info["eintraege"] = len([n for n in os.listdir(probe) if n not in ("lost+found", "System Volume Information", KENNUNG, ".emm-probe")])
+                info["belegt_mb"] = round(shutil.disk_usage(probe).used / 1e6)
+                info["rolle"] = _json_lesen(os.path.join(probe, KENNUNG)).get("rolle")
+            finally:
+                self.run(["umount", probe])
+        finally:
+            try:
+                os.rmdir(probe)
+            except OSError:
+                pass
+        return info
+
+    def formatieren(self, geraet, groesse_b, rolle, wort):
+        if wort != anf.BESTAETIGUNG:
+            raise OSError("Die Bestätigung fehlt")
+        self._formatierziel(geraet, groesse_b)
+        if self.eingehaengt(self.orte[rolle]) is not None:
+            raise OSError("Für diese Aufgabe ist schon ein Stick in Betrieb; bitte erst „Entfernen“")
+        self.run(["mkfs.ext4", "-F", "-q", "-L", "emm-" + rolle, geraet], timeout=1800)
+        self.run(["udevadm", "settle"])
+        uuid = self.run(["blkid", "-s", "UUID", "-o", "value", geraet]).strip()
+        if not anf.UUID.match(uuid):
+            raise OSError("Nach dem Formatieren ist keine Kennung lesbar")
+        self.einrichten(uuid, rolle)
 
     def einrichten(self, uuid, rolle):
         if not any(l["uuid"] == uuid and l["verwendbar"] for l in self.laufwerke()):

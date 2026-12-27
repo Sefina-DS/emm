@@ -1374,6 +1374,39 @@ a.knopf { background: var(--karte); color: var(--haus); border: 1px solid var(--
     k.onclick = function () { stickAuftrag(koerper, frage, k); };
     zeile.appendChild(k);
   }
+  function formatierFrage(a, rolle) {
+    var t = ["Stick formatieren: " + (a.name || a.geraet) + ", " + (a.groesse_b / 1e9).toFixed(1) + " GB, bisher " + (a.dateisystem || "ohne Format") + "."];
+    if (a.rolle) t.push("ACHTUNG: Das ist ein EMM-" + (a.rolle === "sicherung" ? "Sicherungs-Stick. Die Sicherung darauf geht verloren." : "Daten-Stick. Die Rohwerte und die Datenbank-Kopie darauf gehen verloren."));
+    if (a.eintraege === null && a.dateisystem) t.push("Der Inhalt ist nicht lesbar.");
+    else if (a.eintraege) t.push("Darauf liegen " + a.eintraege + " Dateien oder Ordner (" + a.belegt_mb + " MB belegt).");
+    else t.push("Darauf liegen keine Dateien.");
+    t.push("Alles auf dem Stick wird gelöscht und lässt sich nicht zurückholen.");
+    t.push("Danach ist er " + (rolle === "daten" ? "der Daten-Stick." : "der Sicherungs-Stick."));
+    t.push("Zum Bestätigen „löschen“ eintippen:");
+    return t.join("\n\n");
+  }
+  function stickFormatieren(l, rolle, knopf) {
+    var ziel = { geraet: l.geraet, groesse_b: l.groesse_b, rolle: rolle };
+    knopf.disabled = true;
+    function fertig(text) { knopf.disabled = false; if (text) window.alert(text); }
+    api("/api/system/speicher", Object.assign({ art: "ansehen" }, ziel)).then(function (r) {
+      if (r.fehler) return fertig(r.fehler);
+      var versuche = 0;
+      (function warten() {
+        api("/api/system").then(function (d) {
+          var s = d.speicher_status || {};
+          if (s.ansicht && s.fuer === r.zeit) {
+            var wort = window.prompt(formatierFrage(s.ansicht, rolle), "");
+            if (wort === null) return fertig();
+            return api("/api/system/speicher", Object.assign({ art: "formatieren", wort: wort }, ziel)).then(function (f) { fertig(f.fehler); if (!f.fehler) sysLaden(); });
+          }
+          if (s.ok === false) return fertig(s.meldung);
+          if (++versuche > 30) return fertig("Der Stick ließ sich nicht prüfen. Läuft der Dienst emm-update?");
+          setTimeout(warten, 1000);
+        });
+      })();
+    });
+  }
   function sysLaufwerke(liste, status, roh) {
     var box = document.getElementById("sp-usb"); box.textContent = ""; box.className = "";
     var sticks = (roh && roh.stick) || {};
@@ -1386,6 +1419,9 @@ a.knopf { background: var(--karte); color: var(--haus); border: 1px solid var(--
         stickKnopf(z, "Als Daten-Stick verwenden", { uuid: l.uuid, rolle: "daten" }, "Die Rohwerte werden künftig auf diesen Stick geschrieben, dazu täglich eine Kopie der Datenbank. Es wird nichts formatiert. Fortfahren?", true);
         stickKnopf(z, "Als Sicherungs-Stick verwenden", { uuid: l.uuid, rolle: "sicherung" }, "Auf diesen Stick wird täglich eine Sicherung geschrieben (ohne Zugangsdaten). Es wird nichts formatiert. Fortfahren?");
       }
+      if (l.formatierbar) [["daten", "Formatieren als Daten-Stick"], ["sicherung", "Formatieren als Sicherungs-Stick"]].forEach(function (r) {
+        var k = el("button", r[1] + " …"); k.type = "button"; k.onclick = function () { stickFormatieren(l, r[0], k); }; z.appendChild(k);
+      });
       box.appendChild(z);
     });
     [["daten", "Daten-Stick"], ["sicherung", "Sicherungs-Stick"]].forEach(function (r) {

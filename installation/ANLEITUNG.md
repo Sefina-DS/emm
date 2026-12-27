@@ -91,7 +91,7 @@ Ohne eingerichtete Last läuft die Lastautomatik nicht, und das ist richtig so: 
 
 Unter Einstellungen, System, stehen die Verbindung (WLAN-Name, IP-Adresse, Subnetzmaske, Gateway) und die Laufwerke. Die Schnittstellen erkennt EMM selbst; bei der „Fehlerbehandlung“ werden nur Ein/Aus und Zeiten eingestellt.
 
-**USB-Stick** (schont die SD-Karte): Stick einstecken, unter System, Speicher eine Rolle wählen. Er muss mit ext4 formatiert und leer sein (oder schon von EMM stammen); EMM formatiert nie etwas, Konfiguration und Datenbank bleiben auf der SD-Karte.
+**USB-Stick** (schont die SD-Karte): Stick einstecken, unter System, Speicher eine Rolle wählen. Er muss mit ext4 formatiert und leer sein (oder schon von EMM stammen). Ein neuer Stick ist meist anders formatiert: dann „Formatieren als Daten-Stick“ oder „… als Sicherungs-Stick“ wählen. EMM zeigt vorher, was verloren geht, und formatiert erst, wenn du „löschen“ eintippst; von selbst formatiert es nie. Konfiguration und Datenbank bleiben auf der SD-Karte.
 
 - **Daten-Stick:** Die Messwerte im Sekundentakt werden auf den Stick geschrieben, dazu täglich eine Kopie der Datenbank. Wird er gezogen, ist voll oder defekt, schreibt EMM in den Arbeitsspeicher weiter; ist er wieder da, werden die noch vorhandenen Stunden (höchstens die letzten zwei bis drei) nachgetragen. Vor dem Abziehen „Entfernen“ wählen.
 - **Sicherungs-Stick:** täglich eine Sicherung von Einstellungen, Berichten und Datenbank, ohne Zugangsdaten. Nach einer Neuinstallation: Stick einstecken, „Als Sicherungs-Stick verwenden“, dann „Sicherung einspielen“.

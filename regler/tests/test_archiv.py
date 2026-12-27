@@ -4,6 +4,7 @@ import json
 import os
 import tempfile
 import unittest
+from unittest import mock
 
 from emm.betrieb import archiv
 from emm.kern import archivdb
@@ -16,6 +17,28 @@ T0 = datetime.datetime(2026, 12, 20, 12, 0, 0).timestamp()
 
 def zeile(t, **kw):
     return json.dumps(dict({"t": datetime.datetime.fromtimestamp(t).isoformat(timespec="seconds"), "ts": t}, **kw))
+
+
+class StickKopie(unittest.TestCase):
+    def test_nach_wiederstecken_wird_erneut_kopiert(self):
+        folge = [{"daten": "ok"}, {"daten": "ok"}, {"daten": "fehlt"}, {"daten": "ok"}]
+        kopien, takt = [], []
+
+        def schlaf(_):
+            takt.append(1)
+            if len(takt) == len(folge):
+                raise KeyboardInterrupt
+
+        with tempfile.TemporaryDirectory() as d, \
+                mock.patch.object(speicherorte, "status", lambda: {"stick": folge[len(takt)]}), \
+                mock.patch.object(archiv, "auf_sticks", lambda *a: kopien.append(len(takt))), \
+                mock.patch.object(archiv, "TagesArchiv", mock.MagicMock()), \
+                mock.patch.object(archiv, "nachtragen", lambda *a, **k: 0), \
+                mock.patch.object(speicherbetrieb, "alte_rohdaten_loeschen", lambda *a: []), \
+                mock.patch.object(archiv.time, "sleep", schlaf):
+            with self.assertRaises(KeyboardInterrupt):
+                archiv.dienst(d)
+        self.assertEqual(kopien, [0, 3])
 
 
 class Archiv(unittest.TestCase):

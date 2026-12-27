@@ -26,7 +26,7 @@ Stand: ab Werk aus, bisher nur für Akkus hinter einem Victron GX. Ladebefehl un
 - **Akku über Victron:** Kapazität, Zellspannungen und Temperaturen vom Gerät lesen (LiFePO4), mit Hinweis, wenn der Ladestand nicht zum entnommenen Strom passt.
 - **PV-Prognose:** aus der Wetterprognose, getrennt für jede Dachfläche. Nach außen geht nur dein auf zwei Stellen gerundeter Standort.
 - **§14a und Einspeisung:** betroffene Geräte und ihre Reihenfolge eintragen, Ein/Aus-Geräte bei einer Begrenzung abschalten (nur mit Haken), eine Begrenzung zur Probe auslösen, Nachweis als PDF.
-- **Speichern, auch ohne USB-Stick:** Verlauf und Tagesbilanzen stehen in einer Datenbank. Ein Stick (32 GB reichen für Jahre) hält zusätzlich die Sekundenwerte, ein zweiter kann als Sicherung dienen. Auf Wunsch schreibt EMM seine Werte in eine eigene InfluxDB.
+- **Speichern, auch ohne USB-Stick:** Verlauf und Tagesbilanzen stehen in einer Datenbank. Ein Stick (32 GB reichen für Jahre) hält zusätzlich die Sekundenwerte, ein zweiter kann als Sicherung dienen. Ein neuer Stick lässt sich in der Oberfläche formatieren. Auf Wunsch schreibt EMM seine Werte in eine eigene InfluxDB.
 - **Datensicherung** auf ein NAS (Synology) und **Aktualisierung** aus GitHub-Releases, die bei einem Fehler selbst zum alten Stand zurückkehrt.
 - **Fernzugang** über einen verschlüsselten Tunnel, standardmäßig aus.
 

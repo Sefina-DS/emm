@@ -1367,8 +1367,9 @@ class Handler(http.server.BaseHTTPRequestHandler):
                     self._senden(400, "application/json", json.dumps({"fehler": str(e)}))
             elif pfad == "/api/system/speicher":
                 try:
-                    speicher_dienst.anfordern(d.get("uuid"), systemstatus.laufwerke(self.daten), art=d.get("art", "einrichten"), rolle=d.get("rolle", "daten"))
-                    self._senden(200, "application/json", json.dumps({"ok": True}))
+                    zeit = speicher_dienst.anfordern(d.get("uuid"), systemstatus.laufwerke(self.daten), art=d.get("art", "einrichten"), rolle=d.get("rolle", "daten"),
+                                                     geraet=d.get("geraet"), groesse_b=d.get("groesse_b"), wort=d.get("wort"))
+                    self._senden(200, "application/json", json.dumps({"ok": True, "zeit": zeit}))
                 except speicher_dienst.SpeicherFehler as e:
                     self._senden(400, "application/json", json.dumps({"fehler": str(e)}))
             elif pfad == "/api/aktualisierung/erinnern":

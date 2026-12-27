@@ -366,6 +366,8 @@ def dienst(daten, einmal=False):
                 print("Archiv: Nachtragen: %s: %s" % (type(e).__name__, e), flush=True)
         sticks = (speicherorte.status() or {}).get("stick") or {}
         ok = sorted(r for r, z in sticks.items() if z == "ok")
+        if not ok:
+            kopiert = {}                                             # gezogen: nach dem Wiederstecken erneut kopieren
         if ok and kopiert != {heute: ok}:                            # einmal am Tag und gleich nach dem Einstecken
             try:
                 auf_sticks(daten, sticks)

@@ -125,7 +125,8 @@ def speicher(pfad, mounts=MOUNTS):
 
 def laufwerke(daten, lauf=_lauf, mounts=MOUNTS):
     """Angeschlossene USB- und Wechseldatenträger (Partitionen). `nutzung`: "daten" (hier liegen die EMM-Daten), "eingehaengt", "frei" oder "ohne_dateisystem".
-    "rohwerte" (Daten-Stick), "sicherung" (Sicherungs-Stick). `verwendbar`: darf als Stick eingerichtet werden (ext4, nicht eingehängt). Es wird nie formatiert."""
+    "rohwerte" (Daten-Stick), "sicherung" (Sicherungs-Stick). `verwendbar`: darf als Stick eingerichtet werden (ext4, nicht eingehängt). `formatierbar`: auf dieser Platte ist nichts eingehängt und sie gehört
+    zu keinem Verbund; formatiert wird nur auf ausdrückliche Anforderung."""
     try:
         d = json.loads(lauf(["lsblk", "-J", "-b", "-o", "NAME,SIZE,FSTYPE,LABEL,UUID,MOUNTPOINT,TRAN,RM,TYPE"]) or "{}")
     except ValueError:
@@ -135,12 +136,15 @@ def laufwerke(daten, lauf=_lauf, mounts=MOUNTS):
     for platte in d.get("blockdevices", []):
         if platte.get("type") != "disk" or not (platte.get("tran") == "usb" or platte.get("rm") in (True, "1", 1)) or str(platte.get("name", "")).startswith("mmcblk"):
             continue
-        for t in platte.get("children") or [platte]:
+        teile = platte.get("children") or [platte]
+        belegt = any(t.get("mountpoint") or t.get("children") for t in teile) or bool(platte.get("mountpoint"))
+        for t in teile:
             mp, fs = t.get("mountpoint"), t.get("fstype")
             rolle = {"/mnt/emmstick": "rohwerte", "/mnt/emmsicherung": "sicherung"}.get(mp)
             nutzung = rolle or ("daten" if mp and mp == ort else ("eingehaengt" if mp else ("frei" if fs else "ohne_dateisystem")))
             erg.append({"geraet": "/dev/" + t["name"], "groesse_b": int(t.get("size") or 0), "dateisystem": fs, "name": t.get("label"), "uuid": t.get("uuid"),
-                        "ort": mp, "nutzung": nutzung, "verwendbar": nutzung == "frei" and fs == "ext4" and bool(t.get("uuid"))})
+                        "ort": mp, "nutzung": nutzung, "verwendbar": nutzung == "frei" and fs == "ext4" and bool(t.get("uuid")),
+                        "formatierbar": not belegt and fs not in ("swap", "LVM2_member", "linux_raid_member", "crypto_LUKS")})
     return erg
 
 
