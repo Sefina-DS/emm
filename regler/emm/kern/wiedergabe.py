@@ -403,7 +403,7 @@ AUTO_SCHWELLE_W = 20.0
 
 
 # Erzeuger, deren Leistung nur über ein Messgerät kommt (Shelly, Modbus-Zähler): Bauart -> Dateiname der Aufzeichnung (`poll/<Name>_<Tag>.jsonl`)
-GEMESSENE_ERZEUGER = {"shelly": "shelly", "modbus-zaehler": "erzeugerzaehler", "opendtu": "opendtu", "http-stick": "wlanstick"}
+GEMESSENE_ERZEUGER = {"shelly": "shelly", "modbus-zaehler": "erzeugerzaehler", "opendtu": "opendtu", "http-stick": "wlanstick", "anker-cloud": "anker"}
 ERZEUGER_DATEIEN = tuple(dict.fromkeys(GEMESSENE_ERZEUGER.values()))
 
 

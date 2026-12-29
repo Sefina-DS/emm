@@ -1,6 +1,6 @@
 # Unterstützte Geräte
 
-Stand: 25.12.2026
+Stand: 29.12.2026
 
 **Zeichen:** **ja** = am echten Gerät geprüft · *ungeprüft* = gebaut, aber nicht am Gerät nachgewiesen · – = geht in EMM nicht
 
@@ -35,6 +35,7 @@ Hinweise zum Schreiben bei SolaX:
 | Carlo Gavazzi EM24 (Ethernet) | Modbus TCP | **ja** |
 | Zähler hinter einem Victron GX | Modbus TCP | **ja** |
 | Messung eines SolaX-Hybrid (Stromwandler) | USB-RS485 | **ja** |
+| Anker SOLIX Smart Meter Gen 2 | Modbus TCP (lokal) | **ja** |
 
 ## Schaltbare Verbraucher
 
@@ -54,6 +55,14 @@ Nur zum Messen: Shelly Plus PM Mini und PM Mini Gen3 (*ungeprüft*).
 | Victron GX (Cerbo, Venus OS): Batterie, Multi, AC-Last, Temperatur | Modbus TCP | **ja** | – |
 | Victron GX: Akku regelmäßig vollladen (Akkupflege: Betriebsart „Akkus geladen halten“, Entladesperre) | Modbus TCP, schreibt nur diese beiden Schalter | **ja** | Ladebefehl und Entladesperre geprüft, selbsttätiger Ablauf noch nicht; ab Werk aus |
 | Victron GX: installierte Kapazität, Zellspannungen und Temperaturen eines LiFePO4-Akkus | MQTT (auf dem GX eingeschaltet) | **ja** | – |
+
+## Speicher über eine Hersteller-Cloud
+
+| Gerät | Weg | Lesen | Schreiben |
+|---|---|---|---|
+| Anker SOLIX Solarbank 4 E5000 Pro und Solarbank 2 E1600 Pro (Ladestand, Batterieleistung, PV) | **Cloud** (Anker-Konto, Internet nötig) | **ja** | – |
+
+Die Cloud-Schnittstelle von Anker ist nicht offiziell und kann sich ändern. Sie liefert die Werte verzögert und taugt nur zur Anzeige, nicht zum Regeln.
 
 ## Netzbetreiber
 

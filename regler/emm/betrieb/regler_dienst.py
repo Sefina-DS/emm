@@ -27,6 +27,7 @@ import time
 
 from emm.kern.geraete import Rolle
 from emm.kern import einspeisung
+from emm.kern import speicherorte
 from emm import version
 from emm.kern import konfig, waechter
 from emm.kern.regler import Regler
@@ -53,7 +54,7 @@ def einstellung_pfad(daten):
 
 
 def status_pfad(daten):
-    return os.path.join(daten, "bericht", "regler_status.json")
+    return speicherorte.status_lesepfad(daten, "regler_status.json")
 
 
 def _roh(daten):
@@ -250,7 +251,7 @@ class Lauf:
              "rollen": {n: (r.value if r else None) for n, r in self.regler.rollen.items()} if self.regler else {},
              "geraete": sorted(self.geraete), "letzte_aktionen": self.letzte, "pause_s": max(0, round(self.pause_bis - t)) if zustand == "pause" else 0}
         try:
-            _schreibe_json(status_pfad(self.daten), s)
+            _schreibe_json(speicherorte.status_schreibpfad(self.daten, "regler_status.json"), s)
         except OSError as e:
             self.melder("Regler: Status nicht schreibbar: %s" % e)
         return s

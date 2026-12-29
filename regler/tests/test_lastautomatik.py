@@ -585,16 +585,16 @@ class TestTageszaehler(unittest.TestCase):
         self.assertFalse(la.tageszaehler_laden(self.d, z2, T0 + 2 * 86400))
         self.assertEqual(z2["ist_kwh"], 0.0)
 
-    def test_hoechstens_einmal_pro_minute_und_ohne_tag_nichts(self):
+    def test_hoechstens_alle_fuenf_minuten_und_ohne_tag_nichts(self):
         z = la.neuer_zustand()
         la.tageszaehler_speichern(self.d, z, T0)                       # Tag noch None
         self.assertFalse(os.path.exists(os.path.join(self.d, "bericht", la.TAGES_DATEI)))
         z.update({"tag": "x", "ist_kwh": 1.0, "soll_kwh": 1.0})
         la.tageszaehler_speichern(self.d, z, T0)
         z["ist_kwh"] = 2.0
-        la.tageszaehler_speichern(self.d, z, T0 + 30)                  # zu früh
+        la.tageszaehler_speichern(self.d, z, T0 + 240)                 # zu früh
         z["ist_kwh"] = 3.0
-        la.tageszaehler_speichern(self.d, z, T0 + 61)
+        la.tageszaehler_speichern(self.d, z, T0 + la.TAGES_SPEICHERN_ALLE_S + 1)
         with open(os.path.join(self.d, "bericht", la.TAGES_DATEI)) as f:
             self.assertEqual(json.load(f)["ist_kwh"], 3.0)
 

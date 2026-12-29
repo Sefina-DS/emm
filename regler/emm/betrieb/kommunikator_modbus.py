@@ -7,7 +7,7 @@ Wie der HTTP-Kommunikator (`kommunikator_http.py`): jedes Gerät hat seine eigen
 Konfiguration (TOML), Beispiel `/etc/emm/kommunikator/em24-tcp-01.toml`:
     transport = "modbus-tcp"
     treiber = "gavazzi"                  # Hersteller-Modul `emm.hersteller.<treiber>.lesen`
-    intervall_s = 10                     # optional, mindestens 5 (der Victron liest denselben Zähler mit)
+    intervall_s = 2                      # optional, mindestens 2 (andere Geräte lesen denselben Zähler mit)
     timeout_s = 2.0                      # optional, 0,2 bis 10
     [quellen]
     anlage = "/mnt/emmdata/data/konfig/anlage.json"      # dort stehen die Zähler als Erzeuger (`wechselrichter`, art `modbus-zaehler`); keine Adressen in der Konfiguration
@@ -24,7 +24,7 @@ from emm.kern import akkupflege, akkuwerte
 from emm.betrieb import kommunikator as km
 from emm.betrieb import kommunikator_http as kh
 
-MIN_INTERVALL_S = 5.0
+MIN_INTERVALL_S = 2.0
 
 
 def konfig_aus_dict(d):

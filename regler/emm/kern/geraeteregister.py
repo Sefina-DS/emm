@@ -89,6 +89,8 @@ def _bestand(daten):
             erg[w["schluessel"]] = {"name": w["name"], "art": "gateway-geraet", "modell": w.get("modell"), "angebot": ["erzeuger"]}
         elif w.get("art") == "modbus-zaehler":
             erg[w["schluessel"]] = {"name": w["name"], "art": "modbus-zaehler", "modell": w.get("modell"), "angebot": ["erzeuger", "netzzaehler"]}
+        elif w.get("art") == "anker-cloud":
+            erg[w["schluessel"]] = {"name": w["name"], "art": "cloud-geraet", "modell": w.get("modell"), "angebot": ["erzeuger"]}
         elif w.get("art") in ("opendtu", "http-stick"):
             erg[w["schluessel"]] = {"name": w["name"], "art": "http-wechselrichter", "modell": w.get("modell"), "angebot": ["erzeuger"]}
         elif w.get("art") == "shelly":
@@ -175,9 +177,9 @@ def _wr_eintraege(daten, schluessel, funktion):
     """Einträge in `anlage.json` zu Gerät und Funktion (`wechselrichter`: weder Shelly noch Modbus-Zähler; `erzeuger`: Shelly-Komponenten dieser Kennung oder der Modbus-Zähler selbst)."""
     a = anlage.lade(daten)
     if funktion == "wechselrichter":
-        return [w for w in a["wechselrichter"] if w["schluessel"] == schluessel and w.get("art") not in ("shelly", "modbus-zaehler", "opendtu", "http-stick")]
+        return [w for w in a["wechselrichter"] if w["schluessel"] == schluessel and w.get("art") not in ("shelly", "modbus-zaehler", "opendtu", "http-stick", "anker-cloud")]
     return ([w for w in a["wechselrichter"] if w.get("art") == "shelly" and _shelly_kennung(w["schluessel"]) == schluessel]
-            + [w for w in a["wechselrichter"] if w.get("art") in ("modbus-zaehler", "opendtu", "http-stick") and w["schluessel"] == schluessel])
+            + [w for w in a["wechselrichter"] if w.get("art") in ("modbus-zaehler", "opendtu", "http-stick", "anker-cloud") and w["schluessel"] == schluessel])
 
 
 def _last_eintraege(daten, schluessel):
@@ -231,7 +233,7 @@ def _anderer_weg_aktiv(daten, reg, schluessel, funktion):
     return None
 
 
-WEG_NAMEN = {"opendtu": "OpenDTU", "http-wechselrichter": "HTTP", "http-stick": "WLAN-Stick", "modbus-zaehler": "Modbus-Zähler", "gateway-geraet": "Gateway", "shelly": "Shelly", "shelly-zaehler": "Shelly"}
+WEG_NAMEN = {"opendtu": "OpenDTU", "http-wechselrichter": "HTTP", "http-stick": "WLAN-Stick", "modbus-zaehler": "Modbus-Zähler", "gateway-geraet": "Gateway", "shelly": "Shelly", "shelly-zaehler": "Shelly", "cloud-geraet": "Anker-Cloud"}
 
 
 def _doppelwege(daten, reg):
@@ -293,7 +295,7 @@ def _eingerichtet_fn(daten, reg, bestand, schluessel, funktion):
     g = reg["geraete"][schluessel]
     return (zustand(daten, schluessel, funktion, reg) == AKTIV or funktion in (g.get("sicherung") or {})
             or (funktion in ("akku", "laderegler") and isinstance(g.get(funktion), dict))             # beim Fund eingerichtet, nur ausgeschaltet
-            or (schluessel in bestand and funktion in ("netzzaehler", "akku") and not (g.get("art") == "modbus-zaehler" and funktion == "netzzaehler"
+            or (schluessel in bestand and g.get("art") != "cloud-geraet" and funktion in ("netzzaehler", "akku") and not (g.get("art") == "modbus-zaehler" and funktion == "netzzaehler"
                                                                                       and _modbus_netz_eintrag(daten, schluessel) is None)))
 
 
@@ -302,7 +304,7 @@ def _gateway_von(fund):
     gw = ((fund or {}).get("angaben") or {}).get("gateway")
     if not gw:
         return None
-    return gw if str(gw).startswith("http-geraet:") else "modbus-zaehler:%s" % gw
+    return gw if str(gw).startswith(("http-geraet:", "cloud:")) else "modbus-zaehler:%s" % gw
 
 
 def fund_status_setzen(daten, schluesselliste, status):
@@ -336,6 +338,8 @@ def geraete(daten):
     doppel = _doppelwege(daten, reg)
     genutzt = {}                                        # eingerichtete Wechselrichter: der eine Weg, über den sie gelesen werden
     for w in anlage.lade(daten)["wechselrichter"]:
+        if w.get("art") == "anker-cloud":
+            continue
         t = anlage.transport_von(w)
         genutzt[w.get("seriennr")] = {"weg": t.get("art"), "adresse": t.get("host") or t.get("adapter")}
     erg = []
@@ -452,6 +456,34 @@ def funde_http(g):
     return funde
 
 
+def funde_cloud(anbieter, anbieter_name, geraete):
+    """Funde hinter einer angebundenen Cloud: die Cloud selbst als Gateway und je Gerät ein Fund `cloud:<Anbieter>:<Seriennummer>`. Speicher bieten Erzeuger (PV)
+    und Akku an; Zähler und Dock werden nur angezeigt."""
+    gw = "cloud:%s" % anbieter
+    funde = [_fund(gw, "cloud-gateway", "cloud", "Cloud", "%s-Cloud" % anbieter_name, None, "Cloud-Konto", None, [],
+                   "Gateway: die Geräte darunter werden einzeln eingerichtet", {})]
+    gruende = {"zaehler": "Nur Anzeige: die Cloud ist zum Messen zu langsam, dafür den Zähler im Netz (Modbus) verwenden",
+               "dock": "Nur Anzeige: das Dock verbindet die Speicher und misst selbst nichts"}
+    for x in geraete:
+        angebot = ["erzeuger", "akku"] if x["art"] == "speicher" else []
+        funde.append(_fund("%s:%s" % (gw, x["sn"]), "cloud-geraet", "cloud", "Cloud", x["name"], x["modell"], x["modell"], None, angebot, gruende.get(x["art"], ""),
+                           {"seriennr": x["sn"], "ident": x["sn"], "gateway": gw, "teiltyp": x["art"], "anlage": x.get("anlage")}))
+    return funde
+
+
+def cloud_entfernen(daten, anbieter):
+    """Entfernt die Funde einer Cloud (Gateway und Geräte). Geht nur, wenn keine Funktion eines dieser Geräte aktiv ist."""
+    gw = "cloud:%s" % anbieter
+    d = lade(daten)
+    ks = [k for k in d["geraete"] if k == gw or k.startswith(gw + ":")]
+    aktiv = [d["geraete"][k].get("name") or k for k in ks if any(zustand(daten, k, f, d) == AKTIV for f in d["geraete"][k].get("angebot", []))]
+    if aktiv:
+        raise RegisterFehler("Erst deaktivieren: %s" % ", ".join(aktiv))
+    for k in ks:
+        del d["geraete"][k]
+    _speichere(daten, d)
+
+
 def funde_modbus(g):
     """Alle Funde einer Modbus-Suche zu einem Treffer: ist der Treffer ein Gateway mit weiteren Geräten dahinter (`teilgeraete`, geliefert von der Probe des Herstellers), kommt je Gerät
     ein eigener Fund dazu (`gateway:<Kennung>:<Unit>:<Typ>`); sonst nur der eine Fund. Der Netzzähler hinter dem Gateway bleibt beim Fund des Gateways selbst (Funktion Netzzähler)."""
@@ -559,6 +591,8 @@ def einrichten(daten, schluessel, funktion, name=None, komponente=None, ausgang=
             _doppelweg_pruefen(daten, reg, schluessel, funktion)
             if fund.get("art") == "http-wechselrichter":
                 erzeuger.opendtu_aus_fund(daten, schluessel, fund, name, nennleistung_w)
+            elif fund.get("art") == "cloud-geraet":
+                erzeuger.cloud_aus_fund(daten, schluessel, fund, name, nennleistung_w)
             elif fund.get("art") in ("modbus-zaehler", "gateway-geraet"):
                 if _modbus_netz_eintrag(daten, schluessel) is not None:
                     raise RegisterFehler("Dieser Zähler ist als Netzzähler eingerichtet; ein Zähler misst Erzeuger oder Netz, nie beides. Erst den Netzzähler entfernen.")
@@ -567,7 +601,7 @@ def einrichten(daten, schluessel, funktion, name=None, komponente=None, ausgang=
                 erzeuger.uebernehmen_aus_fund(daten, schluessel, fund, komponente, name, nennleistung_w)
             hinweis = "Eingerichtet. Module und Ausrichtung sind im Gerätefenster einzutragen."
         elif funktion == "akku":
-            if fund.get("art") != "gateway-geraet":
+            if fund.get("art") not in ("gateway-geraet", "cloud-geraet"):
                 raise RegisterFehler("Der Akku dieses Geräts gehört zum Wechselrichter: zuerst den Wechselrichter einrichten")
             if "akku" in g:
                 raise RegisterFehler("Dieser Akku ist schon eingerichtet; er wird unter „Funktionen der Geräte“ aktiviert oder deaktiviert")
@@ -658,13 +692,16 @@ def akku_paket(daten):
     akkus = []
     from emm.kern import akkuwerte
     gelesen = akkuwerte.lesen(daten)
+    from emm.kern import cloudkonto
+    aus_cloud = cloudkonto.kapazitaeten(daten)
     for k, g in reg["geraete"].items():
         if "akku" in g.get("angebot", []) and "akku" in g:
             a = g["akku"]
             akkus.append({"schluessel": k, "name": g.get("name"), "zustand": a.get("zustand", INAKTIV), "kapazitaet_kwh": a.get("kapazitaet_kwh"),
                           "kapazitaet_quelle": a.get("quelle", "manuell"), "max_ladestrom_a": a.get("max_ladestrom_a"),
+                          "max_laden_w": a.get("max_laden_w"), "max_entladen_w": a.get("max_entladen_w"),
                           "laderegler": ladegrenze(daten, k, None, None, reg)["laderegler"]})
-            kwh = (gelesen.get(g.get("name")) or {}).get("installiert_kwh")
+            kwh = aus_cloud.get(k) or (gelesen.get(g.get("name")) or {}).get("installiert_kwh")
             if kwh:                                                  # vom Gerät gelesen: gilt vor dem Handeintrag
                 akkus[-1].update(kapazitaet_kwh=kwh, kapazitaet_quelle="geraet")
     if not akkus:
@@ -708,6 +745,22 @@ def akku_grenze_setzen(daten, schluessel, max_ladestrom_a):
     if g is None or "akku" not in g:
         raise RegisterFehler("Dieses Gerät hat keinen eingerichteten Akku")
     g["akku"]["max_ladestrom_a"] = a
+    _speichere(daten, d)
+
+
+def akku_leistung_setzen(daten, schluessel, max_laden_w, max_entladen_w):
+    """Trägt beim Akku die größte Lade- und Entladeleistung in W ein (wie in der App des Herstellers eingestellt); `None` löscht den Wert. Nur Angabe, es wird nichts
+    an das Gerät geschrieben."""
+    werte = {}
+    for name, w in (("max_laden_w", max_laden_w), ("max_entladen_w", max_entladen_w)):
+        if w is not None and (isinstance(w, bool) or not isinstance(w, (int, float)) or not 0 < w <= 100000):
+            raise RegisterFehler("Die Leistung muss eine Zahl über 0 und höchstens 100000 W sein")
+        werte[name] = None if w is None else int(round(w))
+    d = lade(daten)
+    g = d["geraete"].get(schluessel)
+    if g is None or "akku" not in g:
+        raise RegisterFehler("Dieses Gerät hat keinen eingerichteten Akku")
+    g["akku"].update(werte)
     _speichere(daten, d)
 
 

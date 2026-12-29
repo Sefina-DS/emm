@@ -74,6 +74,39 @@ class Speicherorte(unittest.TestCase):
                             treffer.append(n)
         self.assertEqual(treffer, [])
 
+class StatusImRam(unittest.TestCase):
+    """Statusdateien liegen im Arbeitsspeicher, wenn es den Ordner gibt; sonst wie bisher in `bericht`."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.alt = (speicherorte.DATEN, speicherorte.STATUS_RAM)
+        self.daten = os.path.join(self.tmp.name, "data")
+        speicherorte.DATEN, speicherorte.STATUS_RAM = self.daten, os.path.join(self.tmp.name, "run")
+
+    def tearDown(self):
+        speicherorte.DATEN, speicherorte.STATUS_RAM = self.alt
+        self.tmp.cleanup()
+
+    def test_ohne_ram_ordner_bericht(self):
+        karte = os.path.join(self.daten, "bericht", "x.json")
+        self.assertEqual(speicherorte.status_schreibpfad(self.daten, "x.json"), karte)
+        self.assertEqual(speicherorte.status_lesepfad(self.daten, "x.json"), karte)
+
+    def test_mit_ram_ordner(self):
+        os.makedirs(speicherorte.STATUS_RAM)
+        karte = os.path.join(self.daten, "bericht", "x.json")
+        ram = os.path.join(speicherorte.STATUS_RAM, "x.json")
+        self.assertEqual(speicherorte.status_schreibpfad(self.daten, "x.json"), ram)
+        self.assertEqual(speicherorte.status_lesepfad(self.daten, "x.json"), karte)      # noch nichts geschrieben: alte Datei zählt
+        schreibe(ram, "{}")
+        self.assertEqual(speicherorte.status_lesepfad(self.daten, "x.json"), ram)
+
+    def test_anderer_datenordner_bleibt(self):
+        os.makedirs(speicherorte.STATUS_RAM)
+        anderer = os.path.join(self.tmp.name, "probe")
+        self.assertEqual(speicherorte.status_schreibpfad(anderer, "x.json"), os.path.join(anderer, "bericht", "x.json"))
+
+
 
 if __name__ == "__main__":
     unittest.main()

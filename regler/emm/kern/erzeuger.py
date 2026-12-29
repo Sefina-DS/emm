@@ -155,6 +155,28 @@ def opendtu_aus_fund(daten, schluessel, fund, name=None, nennleistung_w=None):
     anlage._speichere(daten, d)
 
 
+def cloud_aus_fund(daten, schluessel, fund, name=None, nennleistung_w=None):
+    """Richtet die PV eines Speichers aus einer Cloud als Erzeuger ein (`art = "anker-cloud"`). Gelesen wird nur (Kommunikator `anker-cloud-01`)."""
+    ang = fund.get("angaben") or {}
+    if not ang.get("seriennr"):
+        raise anlage.AnlageFehler("Seriennummer des Geräts fehlt")
+    n = anlage._name(name) if name else (fund.get("name") or "Speicher")
+    leistung = anlage._zahl(nennleistung_w, "Nennleistung", 10, 1000000, ganz=True, leer_ok=True)
+    d = anlage.lade(daten)
+    if any(w.get("schluessel") == schluessel for w in d["wechselrichter"]):
+        raise anlage.AnlageFehler("Ist schon übernommen")
+    if any(w["name"].lower() == n.lower() for w in d["wechselrichter"]):
+        raise anlage.AnlageFehler("Der Name ist schon vergeben")
+    eintrag = {"schluessel": schluessel, "seriennr": ang["seriennr"], "name": n, "modell": fund.get("modell"), "art": "anker-cloud", "kennung": schluessel,
+               "vorzeichen": "positiv", "transport": {"art": "http", "aktiv": True, "host": "anker-cloud"},
+               "eingaenge": [{"nr": 1, "belegt": True, "module": None, "modul_wp": None, "neigung_grad": None, "azimut_grad": None, "verschattung_prozent": 0}]}
+    if leistung:
+        eintrag["nennleistung_w"] = leistung
+        eintrag["nennleistung_quelle"] = "Eingabe"
+    d["wechselrichter"].append(eintrag)
+    anlage._speichere(daten, d)
+
+
 VORZEICHEN = ("auto", "betrag", "positiv", "negativ")
 
 

@@ -456,7 +456,7 @@ a.knopf { background: var(--karte); color: var(--haus); border: 1px solid var(--
   function wegText(schluessel) {                       // Übertragungsweg und Zustand des zugehörigen Abfrager-Dienstes
     var g = dienste.geraete[schluessel];
     if (!g) return "";
-    var t = "Übertragungsweg: " + g.weg_text;
+    var t = "Übertragungsweg: " + (String(schluessel).indexOf("cloud:") === 0 ? "Anker-Cloud (Internet)" : g.weg_text);
     if (g.soll) t += " · Dienst " + g.soll + (g.aktiv === true ? " läuft" : g.aktiv === false ? " läuft nicht" : " (Zustand unbekannt)");
     else t += " · noch kein eigener Abfrager-Dienst";
     return t;
@@ -495,7 +495,7 @@ a.knopf { background: var(--karte); color: var(--haus); border: 1px solid var(--
     wrs.filter(function (w) { return !w.adapter || !gesteckt[w.adapter]; }).forEach(function (w) {     // auch Geräte mit abgestecktem Adapter
       var z = el("div", undefined, "fund");
       var shelly = w.art === "shelly", modbus = w.art === "modbus-zaehler", dtu = w.art === "opendtu", stick = w.art === "http-stick";
-      var l = el("div"); l.appendChild(el("strong", (shelly ? "Shelly (WLAN) " : (modbus ? "Zähler (Modbus TCP) " : (dtu ? "OpenDTU (WLAN/HTTP) " : (stick ? "WLAN-Stick (HTTP) " : (w.adapter ? "USB-RS485 (Adapter nicht gesteckt)" : "WLAN-Dongle "))))) + (w.adapter ? "" : w.ip || "")));
+      var l = el("div"); l.appendChild(el("strong", (shelly ? "Shelly (WLAN) " : (modbus ? "Zähler (Modbus TCP) " : (dtu ? "OpenDTU (WLAN/HTTP) " : (stick ? "WLAN-Stick (HTTP) " : (w.art === "anker-cloud" ? "Anker-Cloud " : (w.adapter ? "USB-RS485 (Adapter nicht gesteckt)" : "WLAN-Dongle ")))))) + (w.adapter ? "" : w.ip || "")));
       l.appendChild(el("div", wegText(w.schluessel), "leise"));
       l.appendChild(el("div", "↔ " + w.name + " · " + w.modell + (w.nennleistung_w ? " · " + (w.nennleistung_w >= 1000 ? (w.nennleistung_w / 1000) + " kW" : w.nennleistung_w + " W") : "") + (shelly || modbus ? " · Erzeuger" : ""), "leise"));
       if (shelly) { var lv = el("div", "", "leise"); lv.setAttribute("data-live", w.schluessel); l.appendChild(lv); }
@@ -554,7 +554,20 @@ a.knopf { background: var(--karte); color: var(--haus); border: 1px solid var(--
       if (a.kapazitaet_quelle === "geraet") { kw.disabled = true; kb = el("span", "vom Gerät gelesen", "leise"); }
       rechts.appendChild(kw); rechts.appendChild(el("span", " kWh ", "leise")); rechts.appendChild(kb); rechts.appendChild(document.createTextNode(" "));
     }
-    if (f.funktion === "akku") {                              // eigene Obergrenze für den Ladestrom (Sicherung, Kabel); der Akku meldet seine eigene dazu
+    if (f.funktion === "akku" && g.schluessel.indexOf("cloud:") === 0) {   // Cloud-Speicher: Grenzen in Watt, wie in der App des Herstellers eingestellt
+      var aw = (p.akkus || []).filter(function (x) { return x.schluessel === g.schluessel; })[0] || {};
+      var felder = [["max. Laden", aw.max_laden_w], ["max. Entladen", aw.max_entladen_w]].map(function (t) {
+        var i = el("input"); i.type = "number"; i.min = "1"; i.step = "10"; i.style.width = "6em"; i.value = t[1] || ""; i.placeholder = "W"; i.title = t[0] + " in W";
+        rechts.appendChild(el("span", " " + t[0] + " ", "leise")); rechts.appendChild(i); rechts.appendChild(el("span", " W ", "leise")); return i;
+      });
+      var wb = el("button", "Leistung speichern"); wb.type = "button";
+      wb.onclick = function () {
+        var z_ = function (i) { return i.value === "" ? null : parseFloat(i.value); };
+        api("/api/geraete/akku_leistung", { schluessel: g.schluessel, max_laden_w: z_(felder[0]), max_entladen_w: z_(felder[1]) }).then(function (r) { cb.meldung(r.fehler || "Leistung gespeichert.", !r.fehler); if (!r.fehler) cb.fertig(); });
+      };
+      rechts.appendChild(wb); rechts.appendChild(document.createTextNode(" "));
+    }
+    if (f.funktion === "akku" && g.schluessel.indexOf("cloud:") !== 0) {   // Cloud-Speicher rechnen in Watt, ein Strom in A passt nicht; eigene Obergrenze für den Ladestrom (Sicherung, Kabel); der Akku meldet seine eigene dazu
       var ag = (p.akkus || []).filter(function (x) { return x.schluessel === g.schluessel; })[0] || {};
       var gi = el("input"); gi.type = "number"; gi.min = "1"; gi.step = "1"; gi.style.width = "5em"; gi.value = ag.max_ladestrom_a || ""; gi.placeholder = "A"; gi.title = "Eigene Obergrenze für den Ladestrom dieses Akkus in A (leer = nur die Grenze, die der Akku meldet)";
       var gb = el("button", "Grenze speichern"); gb.type = "button";
@@ -592,7 +605,7 @@ a.knopf { background: var(--karte); color: var(--haus); border: 1px solid var(--
     }
     rechts.appendChild(b); z.appendChild(rechts); return z;
   }
-  var WEGE_NAME = { rs485: "USB-RS485", "modbus-tcp": "Modbus TCP", http: "WLAN/HTTP" };
+  var WEGE_NAME = { rs485: "USB-RS485", "modbus-tcp": "Modbus TCP", http: "WLAN/HTTP", cloud: "Internet" };
   // „Entfernen“ für ein Gerät, das nicht eingerichtet ist (nimmt den Fund aus der Liste; eine spätere Suche findet es wieder).
   function fktEntfernen(g, cb) {
     var rechts = el("span"); var b = el("button", "Entfernen"); b.type = "button"; b.className = "aus";
@@ -746,7 +759,9 @@ a.knopf { background: var(--karte); color: var(--haus); border: 1px solid var(--
     var sb = document.getElementById("h-suche"); sb.textContent = "";
     var knopf = el("button", gs.laeuft ? "Suche läuft …" : "Geräte suchen"); knopf.type = "button"; knopf.className = "haupt"; knopf.disabled = !!gs.laeuft;
     knopf.onclick = function () { hMeldung(""); api("/api/geraete/suche_starten", {}).then(function (r) { if (r.fehler) hMeldung(r.fehler); hNeu(); }); };
-    sb.appendChild(knopf);
+    sb.appendChild(knopf); sb.appendChild(document.createTextNode(" "));
+    var ck = el("button", "Cloud anbinden"); ck.type = "button"; sb.appendChild(ck);
+    var cf = el("div"); sb.appendChild(cf); ck.onclick = function () { hMeldung(""); cloudFormular(cf); };
     var st = el("div", undefined, "leise"); st.style.margin = "6px 0";
     (gs.schritte || []).forEach(function (x) {
       var z = el("div"); z.appendChild(el("span", x.name + ": "));
@@ -765,13 +780,46 @@ a.knopf { background: var(--karte); color: var(--haus); border: 1px solid var(--
     sb.appendChild(det);
   }
   function hNeu() { hSig = ""; hZeichne(); }
+  // Cloud-Konto anbinden: die Cloud wird ein Gateway, die Geräte darunter richtet man einzeln ein. Das Passwort wird nie angezeigt oder zurückgegeben.
+  function cloudFormular(box) {
+    hOffen = true; box.textContent = ""; box.style.margin = "8px 0";
+    function reihe(titel, e) { var f = el("div", undefined, "feld"); f.appendChild(el("label", titel)); f.appendChild(e); box.appendChild(f); return e; }
+    var an = el("select"); var o = el("option", "Anker SOLIX"); o.value = "anker"; an.appendChild(o); reihe("Cloud", an);
+    var em = el("input"); em.type = "email"; em.autocomplete = "off"; reihe("E-Mail des Kontos", em);
+    var pw = el("input"); pw.type = "password"; pw.autocomplete = "new-password"; reihe("Passwort", pw);
+    var la = el("input"); la.type = "text"; la.value = "DE"; la.maxLength = 2; reihe("Land", la);
+    box.appendChild(el("p", "Es wird nur gelesen. Ein zweites Anker-Konto mit freigegebener Anlage genügt. Das Passwort liegt danach auf diesem Gerät; über das Heimnetz wird diese Seite unverschlüsselt übertragen.", "leise"));
+    var ja = el("button", "Prüfen und hinzufügen"); ja.type = "button"; ja.className = "haupt"; var nein = el("button", "Abbrechen"); nein.type = "button";
+    var m = el("div", undefined, "leise");
+    nein.onclick = function () { hOffen = false; hNeu(); };
+    ja.onclick = function () {
+      ja.disabled = true; m.className = "leise"; m.textContent = "Prüfe …";
+      api("/api/cloud/anbinden", { anbieter: an.value, email: em.value, passwort: pw.value, land: la.value }).then(function (r) {
+        ja.disabled = false;
+        if (r.fehler) { m.className = "fehler-text"; m.textContent = r.fehler; return; }
+        pw.value = ""; hOffen = false; hMeldung(r.hinweis, true); hNeu();
+      });
+    };
+    box.appendChild(ja); box.appendChild(document.createTextNode(" ")); box.appendChild(nein); box.appendChild(m);
+  }
+  function cloudWerte(x, cloud) {
+    var v = (cloud.geraete || {})[((x.fund || {}).angaben || {}).seriennr]; if (!v) return "";
+    var t = [];
+    if (v.kapazitaet_kwh) t.push(v.kapazitaet_kwh.toLocaleString("de-DE") + " kWh");
+    if (v.soc != null) t.push("Ladestand " + v.soc + " %");
+    if (v.pv_w != null) t.push("PV " + Math.round(v.pv_w) + " W");
+    if (v.akku_w != null) t.push(v.akku_w >= 0 ? "lädt " + Math.round(v.akku_w) + " W" : "entlädt " + Math.round(-v.akku_w) + " W");
+    if (v.netz_w != null) t.push(v.netz_w >= 0 ? "Bezug " + Math.round(v.netz_w) + " W" : "Einspeisung " + Math.round(-v.netz_w) + " W");
+    if (v.zusatzakkus) t.push(v.zusatzakkus + " Zusatzakku" + (v.zusatzakkus === 1 ? "" : "s"));
+    return t.join(" · ");
+  }
   function hZeichne() {
     if (!hdlg.open || hOffen || fktOffen) return;
-    Promise.all([api("/api/geraete"), api("/api/geraete/suche")]).then(function (a) {
+    Promise.all([api("/api/geraete"), api("/api/geraete/suche"), api("/api/cloud")]).then(function (a) {
       if (!hdlg.open || hOffen || fktOffen) return;
-      var g = a[0], gs = a[1] || {};
+      var g = a[0], gs = a[1] || {}, cloud = a[2] || {};
       var sig = JSON.stringify([(g.geraete || []).filter(function (x) { return x.fund; }).map(function (x) { var f = Object.assign({}, x.fund); delete f.zuletzt_gesehen; return [x.schluessel, x.name, x.funktionen, f, x.doppelweg, x.fund_status, x.eingerichtet, x.gateway, x.zugang]; }),
-                                gs.laeuft, gs.schritte, gs.auswahl, hWahlOffen, hFilter, hReiter]);
+                                gs.laeuft, gs.schritte, gs.auswahl, hWahlOffen, hFilter, hReiter, cloud]);
       if (sig === hSig) return;                           // nichts Neues: nicht neu zeichnen (sonst gehen Klicks verloren)
       hSig = sig;
       hSucheZeichnen(gs);
@@ -783,6 +831,29 @@ a.knopf { background: var(--karte); color: var(--haus); border: 1px solid var(--
       var neuListe = alleFunde.filter(function (x) { return x.fund_status === "neu" && !x.eingerichtet; });
       document.getElementById("h-kopf").textContent = "Gefundene Geräte";
       // Reiter wie der Posteingang bei Homematic: „Neu“ zeigt nur, was seit dem letzten Ansehen dazugekommen ist; „Bekannt“ alles, was je gefunden wurde.
+      // Gateways (OpenDTU, Victron GX, Cloud) stehen in beiden Reitern als eigener Eintrag mit den Geräten dahinter. Gibt die dort gezeigten Schlüssel zurück.
+      function gateways(liste) {
+        var elternMap = {}; alleFunde.forEach(function (x) { elternMap[x.schluessel] = x; });
+        var kinder = {}; alleFunde.forEach(function (x) { if (x.gateway && elternMap[x.gateway]) (kinder[x.gateway] = kinder[x.gateway] || []).push(x); });
+        var gws = alleFunde.filter(function (x) { return kinder[x.schluessel] && (passt(x) || kinder[x.schluessel].some(passt)); }).sort(nachAdresse);
+        if (gws.length) {
+          fb.appendChild(el("h4", "Gateways (" + gws.length + ")"));
+          gws.forEach(function (gw) {
+            var ks = kinder[gw.schluessel].filter(function (k) { return k.fund.unterstuetzt; });
+            var n = ks.filter(function (k) { return k.eingerichtet; }).length;
+            var d = el("details"); var key = "gw|" + gw.schluessel; d.open = !!q || (hGrpOffen[key] !== undefined ? hGrpOffen[key] : true);
+            var sm = el("summary"); sm.appendChild(el("strong", gw.name));
+            sm.appendChild(el("span", " " + (n ? "eingerichtet (" + n + " von " + ks.length + " Geräten)" : "nicht eingerichtet"), "marke" + (n ? "" : " auch")));
+            sm.appendChild(el("span", " – " + gw.fund.adresse, "leise")); d.appendChild(sm);
+            d.addEventListener("toggle", function () { hGrpOffen[key] = d.open; });
+            d.appendChild(zeile(gw));
+            kinder[gw.schluessel].slice().sort(function (m, n) { return String(m.name).localeCompare(String(n.name)); }).forEach(function (k) { if (k.fund_status !== "ausgeblendet" || q) { var z = zeile(k); z.style.marginLeft = "18px"; d.appendChild(z); } });
+            fb.appendChild(d);
+          });
+        }
+        var drin = {}; gws.forEach(function (gw) { drin[gw.schluessel] = true; kinder[gw.schluessel].forEach(function (k) { drin[k.schluessel] = true; }); });
+        return drin;
+      }
       var rb = el("div", undefined, "aktionen"); rb.style.margin = "8px 0";
       [["neu", "Neu (" + neuListe.length + ")"], ["bekannt", "Bekannt (" + alleFunde.length + ")"]].forEach(function (r) {
         var b = el("button", r[1]); b.type = "button"; if (hReiter === r[0]) b.className = "haupt";
@@ -791,7 +862,7 @@ a.knopf { background: var(--karte); color: var(--haus); border: 1px solid var(--
       fb.appendChild(rb);
       function statusText(x) {
         if (x.eingerichtet) return "eingerichtet";
-        if (x.art === "http-geraet") return "Gateway";
+        if (x.art === "http-geraet" || x.art === "cloud-gateway") return "Gateway";
         if (x.fund_status === "ausgeblendet") return "ausgeblendet";
         if (!x.fund.unterstuetzt) return "nicht einrichtbar";
         return x.fund_status === "neu" ? "neu" : "nicht eingerichtet";
@@ -805,7 +876,7 @@ a.knopf { background: var(--karte); color: var(--haus); border: 1px solid var(--
         links.appendChild(el("span", "  " + [typ, fu.generation ? "Gen " + fu.generation : null, x.genutzt ? "gelesen über " + (WEGE_NAME[x.genutzt.weg] || x.genutzt.weg) : "gefunden über " + (WEGE_NAME[fu.weg] || fu.weg) + (fu.angaben && fu.angaben.treiber ? ", Treiber " + fu.angaben.treiber : ""), x.genutzt ? x.genutzt.adresse : fu.adresse].filter(Boolean).join(" · "), "leise"));
         var an_ = ((fu.angaben || {}).ausgaenge || []).filter(function (a) { return a.name && a.name !== x.name; });
         if (an_.length) links.appendChild(el("div", "Im Shelly benannt: " + an_.map(function (a) { return "Ausgang " + (a.id + 1) + " „" + a.name + "“"; }).join(", "), "leise"));
-        if (!fu.unterstuetzt && !x.eingerichtet) links.appendChild(el("div", (x.art === "http-geraet" ? "" : "Nicht einrichtbar: ") + (fu.grund || "nicht unterstützt"), "leise"));
+        if (!fu.unterstuetzt && !x.eingerichtet) links.appendChild(el("div", (x.art === "http-geraet" || x.art === "cloud-gateway" || x.art === "cloud-geraet" ? "" : "Nicht einrichtbar: ") + (fu.grund || "nicht unterstützt"), "leise"));
         if (fu.angaben && /^https:\/\/github\.com\//.test(fu.angaben.link || "")) {
           var lk = el("a", "Firmware des Sticks"); lk.href = fu.angaben.link; lk.target = "_blank"; lk.rel = "noopener noreferrer";
           var lz = el("div", undefined, "leise"); lz.appendChild(lk); links.appendChild(lz);
@@ -814,19 +885,40 @@ a.knopf { background: var(--karte); color: var(--haus); border: 1px solid var(--
         if (!x.eingerichtet && (x.wege || []).length > 1) links.appendChild(el("div", "Gleiches Gerät, mehrere Wege: " + x.wege.map(function (w) { return (WEGE_NAME[w.weg] || w.weg) + " " + w.adresse; }).join(" · ") + ". Beim Einrichten wählst du einen davon.", "leise"));
         blk.appendChild(links);
         if (x.art === "http-geraet") blk.appendChild(zugangBlock(x));
+        if (x.art === "cloud-geraet" && cloudWerte(x, cloud)) links.appendChild(el("div", cloudWerte(x, cloud)));
+        if (x.art === "cloud-gateway" && cloud.konto) {
+          links.appendChild(el("div", "Konto " + cloud.konto.email + " (" + cloud.konto.land + ")" + (cloud.ts ? " · Stand " + new Date(cloud.ts * 1000).toLocaleTimeString() : ""), "leise"));
+          if (cloud.fehler) links.appendChild(el("div", cloud.fehler, "fehler-text"));
+        }
         var form = el("div"); form.style.flexBasis = "100%"; var akt = el("div", undefined, "aktionen");
-        if (fu.unterstuetzt && !x.eingerichtet && x.fund_status !== "ausgeblendet") x.funktionen.forEach(function (f) {
+        if (fu.unterstuetzt && (!x.eingerichtet || x.art === "cloud-geraet") && x.fund_status !== "ausgeblendet") x.funktionen.forEach(function (f) {
+          if (x.art === "cloud-geraet" && f.eingerichtet) return;
           var b = el("button", "Als " + (HFKT[f.funktion] || f.funktion) + " einrichten …"); b.type = "button";
           if (x.doppelweg && x.doppelweg.art === "belegt" && (f.funktion === "erzeuger" || f.funktion === "netzzaehler")) { b.disabled = true; b.title = dwText(x.doppelweg); }
           b.onclick = function () { hMeldung(""); hFormular(x, f.funktion, form, hNeu); }; akt.appendChild(b); akt.appendChild(document.createTextNode(" "));
         });
-        if (!x.eingerichtet) {
+        if (!x.eingerichtet && x.art !== "cloud-gateway" && x.art !== "cloud-geraet") {
           var sb = el("button", x.fund_status === "ausgeblendet" ? "Wieder einblenden" : "Ausblenden"); sb.type = "button";
           sb.onclick = function () { api("/api/geraete/fund_status", { schluessel: [x.schluessel], status: x.fund_status === "ausgeblendet" ? "gesehen" : "ausgeblendet" }).then(function (r) { if (r.fehler) hMeldung(r.fehler); hNeu(); }); };
           akt.appendChild(sb); akt.appendChild(document.createTextNode(" "));
           akt.appendChild(fktEntfernen(x, { abbruch: hNeu, meldung: hMeldung }));
         }
-        blk.appendChild(akt); blk.appendChild(form); return blk;
+        if (x.art === "cloud-gateway") {
+          var tr = el("button", "Cloud entfernen"); tr.type = "button"; tr.className = "aus";
+          tr.onclick = function () {
+            if (!window.confirm("Konto, Passwort und die Geräte dieser Cloud entfernen?")) return;
+            api("/api/cloud/trennen", { bestaetigt: true }).then(function (r) { if (r.fehler) hMeldung(r.fehler); hNeu(); });
+          };
+          akt.appendChild(tr);
+        }
+        blk.appendChild(akt); blk.appendChild(form);
+        // Geräte an einem Gateway: jede eingerichtete Funktion lässt sich hier einzeln ein- und ausschalten
+        if (x.gateway) (x.funktionen || []).forEach(function (f) {
+          if (!f.eingerichtet) return;
+          var z = fktZeile(x, f, g.akku || {}, { abbruch: hNeu, meldung: hMeldung, fertig: function () { hNeu(); ladeFunktionen(true); laden(true); } });
+          z.style.flexBasis = "100%"; blk.appendChild(z);
+        });
+        return blk;
       }
       // Gruppen nach Gerätetyp; bis zu drei Geräte stehen offen, größere Gruppen sind zu (der Zustand bleibt beim Neuzeichnen).
       function gruppenName(x) {
@@ -856,7 +948,7 @@ a.knopf { background: var(--karte); color: var(--haus); border: 1px solid var(--
       }
       if (hReiter === "neu") {
         var neuF = neuListe.filter(passt);
-        if (!neuListe.length) fb.appendChild(el("p", "Nichts Neues gefunden. Alles, was die Suche schon kannte, steht unter „Bekannt“.", "leise"));
+        if (!neuListe.length) { fb.appendChild(el("p", "Nichts Neues gefunden. Alles, was die Suche schon kannte, steht unter „Bekannt“.", "leise")); gateways(alleFunde); }
         else {
           var ak = el("div", undefined, "aktionen");
           var alle = el("button", "Alle " + neuListe.length + " als gesehen markieren"); alle.type = "button";
@@ -864,33 +956,15 @@ a.knopf { background: var(--karte); color: var(--haus); border: 1px solid var(--
           ak.appendChild(alle); fb.appendChild(ak);
           fb.appendChild(el("p", "Hier steht, was seit dem letzten Ansehen neu gefunden wurde. „Als gesehen markieren“ schiebt es nach „Bekannt“; eingerichtet wird dadurch nichts.", "leise"));
           if (!neuF.length) fb.appendChild(el("span", "Kein neues Gerät passt zum Filter.", "leise"));
-          gruppiert(neuF, "Neu gefunden", 3);
+          var oben = gateways(alleFunde);
+          gruppiert(neuF.filter(function (x) { return !oben[x.schluessel]; }), "Neu gefunden", 3);
         }
       } else {
         var bek = alleFunde.filter(passt);
         if (!alleFunde.length) fb.appendChild(el("span", "Noch nichts gefunden. Mit „Geräte suchen“ beginnen.", "leise"));
         else if (!bek.length) fb.appendChild(el("span", "Kein Gerät passt zum Filter.", "leise"));
         var sichtbar = bek.filter(function (x) { return x.fund_status !== "ausgeblendet"; });
-        // Gateways (OpenDTU, Victron GX) stehen immer als eigener Eintrag mit den Geräten dahinter, auch wenn schon ein Gerät daran eingerichtet ist.
-        var elternMap = {}; alleFunde.forEach(function (x) { elternMap[x.schluessel] = x; });
-        var kinder = {}; alleFunde.forEach(function (x) { if (x.gateway && elternMap[x.gateway]) (kinder[x.gateway] = kinder[x.gateway] || []).push(x); });
-        var gws = sichtbar.filter(function (x) { return kinder[x.schluessel]; }).sort(nachAdresse);
-        if (gws.length) {
-          fb.appendChild(el("h4", "Gateways (" + gws.length + ")"));
-          gws.forEach(function (gw) {
-            var ks = kinder[gw.schluessel].filter(function (k) { return k.fund.unterstuetzt; });
-            var fertig = ks.filter(function (k) { return k.eingerichtet; }).length + (gw.eingerichtet ? 1 : 0);
-            var d = el("details"); var key = "gw|" + gw.schluessel; d.open = !!q || (hGrpOffen[key] !== undefined ? hGrpOffen[key] : true);
-            var sm = el("summary"); sm.appendChild(el("strong", gw.name));
-            sm.appendChild(el("span", " " + (fertig ? "eingerichtet (" + (ks.filter(function (k) { return k.eingerichtet; }).length) + " von " + ks.length + " Geräten)" : "nicht eingerichtet"), "marke" + (fertig ? "" : " auch")));
-            sm.appendChild(el("span", " – " + gw.fund.adresse, "leise")); d.appendChild(sm);
-            d.addEventListener("toggle", function () { hGrpOffen[key] = d.open; });
-            d.appendChild(zeile(gw));
-            kinder[gw.schluessel].slice().sort(nachAdresse).forEach(function (k) { if (k.fund_status !== "ausgeblendet" || q) { var z = zeile(k); z.style.marginLeft = "18px"; d.appendChild(z); } });
-            fb.appendChild(d);
-          });
-        }
-        var imGateway = {}; gws.forEach(function (gw) { imGateway[gw.schluessel] = true; kinder[gw.schluessel].forEach(function (k) { imGateway[k.schluessel] = true; }); });
+        var imGateway = gateways(sichtbar);
         var rest = sichtbar.filter(function (x) { return !imGateway[x.schluessel]; });
         gruppiert(rest.filter(function (x) { return x.eingerichtet; }), "Eingerichtet", 3);
         gruppiert(rest.filter(function (x) { return !x.eingerichtet && x.fund.unterstuetzt; }), "Noch nicht eingerichtet", 3);
@@ -916,7 +990,7 @@ a.knopf { background: var(--karte); color: var(--haus); border: 1px solid var(--
     var dlg = document.getElementById("geraetefenster");
     document.getElementById("gf-titel").textContent = w.name;
     var info = [w.modell + (w.nennleistung_w ? " · " + (w.nennleistung_w / 1000) + " kW" + (w.nennleistung_quelle ? " (" + w.nennleistung_quelle + ")" : "") : "")];
-    info.push(a ? a.name + (a.gerat ? " · " + a.gerat.kurz : "") : (w.art === "shelly" ? "Shelly (WLAN) " : (w.art === "modbus-zaehler" ? "Zähler (Modbus TCP) " : (w.art === "opendtu" ? "OpenDTU (WLAN/HTTP) " : (w.art === "http-stick" ? "WLAN-Stick (HTTP) " : (w.adapter ? "USB-RS485 (Adapter nicht gesteckt)" : "WLAN-Dongle "))))) + (!a && w.adapter ? "" : w.ip || ""));
+    info.push(a ? a.name + (a.gerat ? " · " + a.gerat.kurz : "") : (w.art === "shelly" ? "Shelly (WLAN) " : (w.art === "modbus-zaehler" ? "Zähler (Modbus TCP) " : (w.art === "opendtu" ? "OpenDTU (WLAN/HTTP) " : (w.art === "http-stick" ? "WLAN-Stick (HTTP) " : (w.art === "anker-cloud" ? "Anker-Cloud " : (w.adapter ? "USB-RS485 (Adapter nicht gesteckt)" : "WLAN-Dongle ")))))) + (!a && w.adapter ? "" : w.ip || ""));
     if (a && a.gerat && a.gerat.akku_erkannt !== undefined) info.push(a.gerat.akku_erkannt ? "Akku über RS485 erkannt" + (a.gerat.soc !== null && a.gerat.soc !== undefined ? ", Ladestand " + a.gerat.soc + " %" : "") + ", Kapazität " + (letzteDaten && letzteDaten.anlage ? letzteDaten.anlage.akku.kapazitaet_kwh : "?") + " kWh (unter „Anlage“)" : "kein Akku erkannt");
     document.getElementById("gf-info").textContent = info.join("  |  ");
     var inh = document.getElementById("gf-inhalt"); inh.textContent = ""; bloecke = [];

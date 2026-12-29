@@ -109,6 +109,11 @@ class HttpKommunikator(km.Kommunikator):
     # ---- Lesen ----
     def _eines(self, g):
         """(Eintrag, Fehlerart oder None) für ein Gerät; die Statistik wird im Hauptfaden geführt."""
+        if hasattr(self.modul, "lese_eintrag"):               # der Treiber liest selbst (zum Beispiel aus einer Cloud)
+            try:
+                return self.modul.lese_eintrag(g, self.k.timeout_s)
+            except Exception as e:
+                return {"schluessel": g["schluessel"], "name": g["name"], "w": None, "fehler": type(e).__name__}, type(e).__name__
         if g.get("art") == "zaehler":                         # Netzzähler: mehrere Abfragen, der Treiber setzt die Messwerte zusammen
             try:
                 return self.modul.lese_zaehler(g, self.abfrage, self.k.timeout_s), None
@@ -148,7 +153,7 @@ class HttpKommunikator(km.Kommunikator):
         finally:
             if eigener:
                 pool.shutdown(wait=True)
-        lasten, erzeuger, zaehler = [], [], []
+        lasten, erzeuger, zaehler, akkus = [], [], [], []
         t = self.jetzt()
         for g, (e, fehler) in ergebnisse:
             st = self.statistik.setdefault(g["schluessel"], {"ok": 0, "fehler": 0, "fehler_serie": 0, "letzte_antwort_ts": None})
@@ -159,7 +164,9 @@ class HttpKommunikator(km.Kommunikator):
                 st["ok"] += 1
                 st["fehler_serie"] = 0
                 st["letzte_antwort_ts"] = round(t, 3)
-            if g["art"] == "zaehler":
+            if g["art"] == "akku":
+                akkus.append(e)
+            elif g["art"] == "zaehler":
                 zaehler.append(self.modul.zaehler_zeile(None if fehler else e, t, fehler))
             else:
                 (lasten if g["art"] == "last" else erzeuger).append(e)
@@ -170,6 +177,8 @@ class HttpKommunikator(km.Kommunikator):
         zeilen = list(zaehler)
         if lasten or erzeuger:
             zeilen.insert(0, self.modul.zeile(lasten, erzeuger, t))
+        if akkus:
+            zeilen.append(self.modul.akku_zeile(akkus, t))
         for z in zeilen:
             if self.probe:
                 self.letzte_zeilen.append(z)

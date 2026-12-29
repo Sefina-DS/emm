@@ -96,7 +96,7 @@ class Konfig(unittest.TestCase):
         self.assertEqual((k.transport, k.intervall_s, k.timeout_s, k.schreiben), ("modbus-tcp", 10.0, 2.0, False))
 
     def test_fehler(self):
-        for d in ({"transport": "http-rpc", "treiber": "gavazzi"}, {"transport": "modbus-tcp"}, {"transport": "modbus-tcp", "treiber": "x", "intervall_s": 4},
+        for d in ({"transport": "http-rpc", "treiber": "gavazzi"}, {"transport": "modbus-tcp"}, {"transport": "modbus-tcp", "treiber": "x", "intervall_s": 1},
                   {"transport": "modbus-tcp", "treiber": "x", "schreiben": True}):
             if d.get("schreiben"):
                 self.assertFalse(kmod.konfig_aus_dict(d).schreiben)                  # `schreiben` wird ignoriert, nie freigegeben
@@ -106,7 +106,7 @@ class Konfig(unittest.TestCase):
 
     def test_vorlage_im_paket_ist_gueltig(self):
         k = kmod.konfig_laden(os.path.join(HIER, "..", "..", "kommunikator", "konfig", "em24-tcp-01.toml"))
-        self.assertEqual((k.treiber, k.intervall_s), ("gavazzi", 10.0))
+        self.assertEqual((k.treiber, k.intervall_s), ("gavazzi", 2.0))
 
     def test_aufruf_ueber_kommunikator_main_mit_probe(self):
         d = tempfile.mkdtemp()

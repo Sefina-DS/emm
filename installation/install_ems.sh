@@ -79,7 +79,7 @@ echo "== Systempakete"
 if [ -z "$W" ]; then
   export DEBIAN_FRONTEND=noninteractive
   apt-get update -qq
-  apt-get install -y -qq python3 python3-serial sudo curl ca-certificates tzdata >/dev/null
+  apt-get install -y -qq python3 python3-serial python3-cryptography sudo curl ca-certificates tzdata >/dev/null
 fi
 python3 -c 'import sys; assert sys.version_info >= (3, 11), "Python 3.11 oder neuer nötig"'
 

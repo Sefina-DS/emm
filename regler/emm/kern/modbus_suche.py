@@ -10,6 +10,7 @@ import time
 
 PORT = 502
 PROBEN = []                                   # melden die Hersteller-Pakete an
+PROBEN_ZUERST = []                            # vor allen anderen (auch vor dem Stick): nur Proben mit eindeutiger Kennung, für Geräte, die nach fremden Abfragen Verbindungen abweisen
 HTTP_PROBEN = []                              # Kennungsproben für Geräte mit Weboberfläche (Port 80, nur GET); jede bekommt `(ip, faktor)`
 _such_lock = threading.Lock()
 _such = {"laeuft": False, "start": None, "ende": None, "netz": None, "ergebnis": [], "unbekannt": [], "fehler": None, "offene_ports": 0, "nachgefunden": [], "http": []}
@@ -26,7 +27,7 @@ def _pruefen(ip, faktor=1.0):
     except OSError:
         return None, False
     from emm.kern import anlage
-    for probe in [anlage.dongle_probe] + list(PROBEN):         # zuerst der Stick eines Wechselrichters: er zeigt Register, die auch zu anderen Geräten passen
+    for probe in list(PROBEN_ZUERST) + [anlage.dongle_probe] + list(PROBEN):         # dann der Stick eines Wechselrichters: er zeigt Register, die auch zu anderen Geräten passen
         try:
             r = probe(ip, PORT)
         except Exception:                                          # eine fehlerhafte Probe darf die Suche nicht beenden

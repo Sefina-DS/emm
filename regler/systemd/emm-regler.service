@@ -5,6 +5,9 @@ After=local-fs.target network-online.target
 [Service]
 User=emm
 UMask=0002
+# Statusdateien im Arbeitsspeicher (schont die SD-Karte)
+RuntimeDirectory=emm/status
+RuntimeDirectoryPreserve=yes
 WorkingDirectory=/opt/emm
 ExecStart=/usr/bin/python3 -m emm regler
 Restart=always

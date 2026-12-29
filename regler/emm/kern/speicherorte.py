@@ -11,6 +11,7 @@ import re
 
 DATEN = "/mnt/emmdata/data"
 STATUS = "/run/emm/speicher.json"
+STATUS_RAM = "/run/emm/status"          # flüchtige Statusdateien; legt systemd für Regler und Lastautomatik an
 _NAME = re.compile(r"^(?P<art>.+)_(?P<tag>\d{4}-\d{2}-\d{2})(?:_(?P<stunde>\d{2}))?\.jsonl(?P<gz>\.gz)?$")
 _status = {"stand": None, "wert": None}
 
@@ -31,6 +32,20 @@ def status():
 
 def _standard(daten):
     return os.path.normpath(daten) == os.path.normpath(DATEN)
+
+
+def status_schreibpfad(daten, name):
+    """Wohin eine Statusdatei geschrieben wird: in den Arbeitsspeicher, damit die Karte nicht alle paar Sekunden beschrieben wird.
+    Ohne diesen Ordner (anderer Datenordner, Dienst noch mit alter Unit) wie bisher nach `<daten>/bericht`."""
+    if _standard(daten) and os.path.isdir(STATUS_RAM) and os.access(STATUS_RAM, os.W_OK):
+        return os.path.join(STATUS_RAM, name)
+    return os.path.join(daten, "bericht", name)
+
+
+def status_lesepfad(daten, name):
+    """Die Statusdatei im Arbeitsspeicher, sonst die unter `<daten>/bericht`. Fragt nicht nach Schreibrecht: Leser dürfen nur lesen."""
+    ram = os.path.join(STATUS_RAM, name)
+    return ram if _standard(daten) and os.path.isfile(ram) else os.path.join(daten, "bericht", name)
 
 
 def poll_ordner(daten):

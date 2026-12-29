@@ -476,7 +476,7 @@ def transport_von(eintrag):
     s = eintrag.get("schnittstelle") or {}
     if eintrag.get("adapter") or str(s.get("typ", "")).upper() == "RS485":
         return {"art": "rs485", "aktiv": True, "adapter": eintrag.get("adapter"), "baud": s.get("baud"), "adresse": s.get("adresse", 1)}
-    if eintrag.get("art") in ("shelly", "opendtu", "http-stick"):
+    if eintrag.get("art") in ("shelly", "opendtu", "http-stick", "anker-cloud"):
         return {"art": "http", "aktiv": True, "host": eintrag.get("ip")}
     if eintrag.get("ip"):
         return {"art": "modbus-tcp", "aktiv": True, "host": eintrag["ip"], "port": eintrag.get("port") or 502}
@@ -497,6 +497,8 @@ def dienst_soll(eintrag):
         return "emm-kommunikator@opendtu-http-01"                    # ein Kommunikator für alle OpenDTU-Wechselrichter (Vorlage `kommunikator/konfig/opendtu-http-01.toml`)
     if t["art"] == "http" and eintrag.get("art") == "http-stick":
         return "emm-kommunikator@stick-http-01"
+    if t["art"] == "http" and eintrag.get("art") == "anker-cloud":
+        return "emm-kommunikator@anker-cloud-01"
     if eintrag.get("art") == "modbus-zaehler":
         return "emm-kommunikator@em24-tcp-01"                        # ein Kommunikator für alle Modbus-Zähler (Vorlage `kommunikator/konfig/em24-tcp-01.toml`)
     return None

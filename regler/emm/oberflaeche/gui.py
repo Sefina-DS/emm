@@ -27,6 +27,7 @@ from emm.kern import adapter
 from emm.kern import akkupuffer
 from emm.kern import erzeuger
 from emm.kern import geraeteregister
+from emm.kern import cloudkonto
 from emm.kern import geraetesuche
 from emm.kern import zugaenge
 from emm.kern import modbus_suche
@@ -277,10 +278,19 @@ def _akkus_gx(daten, jetzt_t=None):
             f.seek(0, os.SEEK_END)
             f.seek(max(0, f.tell() - 8192))
             zeilen = [x for x in f.read().decode("utf-8", "replace").splitlines() if x.strip()]
-        z = json.loads(zeilen[-1])
-        frisch = jetzt_t - float(z["ts"]) <= AKKU_GX_MAX_ALTER_S
+        letzte = json.loads(zeilen[-1])
+        je_name = {}                                     # mehrere Quellen schreiben eigene Zeilen: je Akku gilt sein jüngster Eintrag aus der Nähe der letzten Zeile
+        for roh in reversed(zeilen):
+            try:
+                z = json.loads(roh)
+                if float(letzte["ts"]) - float(z["ts"]) > AKKU_GX_MAX_ALTER_S:
+                    break
+                for a in z.get("akkus") or []:
+                    je_name.setdefault(a.get("name"), (float(z["ts"]), a))
+            except (ValueError, KeyError, TypeError, AttributeError):
+                continue                                 # angeschnittene erste Zeile des Ausschnitts
         return [{"name": a.get("name"), "soc": a.get("soc"), "w": a.get("w"), "v": a.get("v"), "a": a.get("a"), "temp_c": a.get("temp_c"),
-                 "ladestrom_max_a": a.get("ladestrom_max_a"), "online": bool(frisch and a.get("fehler") is None and a.get("soc") is not None)} for a in z.get("akkus") or []]
+                 "ladestrom_max_a": a.get("ladestrom_max_a"), "online": bool(jetzt_t - ts <= AKKU_GX_MAX_ALTER_S and a.get("fehler") is None and a.get("soc") is not None)} for ts, a in sorted(je_name.values(), key=lambda x: str(x[1].get("name")))]
     except (OSError, ValueError, KeyError, IndexError, TypeError):
         return []
 
@@ -624,6 +634,34 @@ def _ladegrenzen(daten, akkus_gx):
         return []
 
 
+def _akkus_einzeln(daten, akkus_gx):
+    """([{"name", "soc", "w", "online", "kapazitaet_kwh"}], Summe der Kapazitäten oder None) für die Akkus hinter einem Gateway, zur Anzeige je Akku."""
+    if not akkus_gx:
+        return [], None
+    try:
+        paket = geraeteregister.akku_paket(daten)
+    except Exception:
+        paket = {"akkus": []}
+    kap = {a.get("name"): a.get("kapazitaet_kwh") for a in paket["akkus"]}
+    einzeln = [{"name": a["name"], "soc": a["soc"], "w": a["w"], "online": a["online"], "kapazitaet_kwh": kap.get(a["name"])} for a in akkus_gx]
+    summe = round(sum(a["kapazitaet_kwh"] for a in einzeln), 3) if all(a["kapazitaet_kwh"] for a in einzeln) else None
+    return einzeln, summe
+
+
+def _cloud_entladegrenze(daten, info):
+    """Entladegrenze der Cloud-Speicher statt des festen Werts: nach Kapazität gewichtet. Speicher ohne Angabe zählen mit der höchsten genannten Grenze."""
+    try:
+        grenzen = cloudkonto.entladegrenzen(daten)
+        akkus = geraeteregister.akku_paket(daten)["akkus"] if grenzen else []
+    except Exception:
+        return info
+    bekannt = [grenzen[a["schluessel"]] for a in akkus if a["schluessel"] in grenzen]
+    if bekannt:
+        teile = [(grenzen.get(a["schluessel"], max(bekannt)), a.get("kapazitaet_kwh") or 1.0) for a in akkus]
+        info.update(entlade_min_soc=round(sum(g * k for g, k in teile) / sum(k for _, k in teile), 1), entlade_quelle="cloud")
+    return info
+
+
 def _akku_gx_info(info, akkus_gx):
     """Ergänzt die Akku-Angaben um Spannung, Strom und Temperatur des Akkus hinter dem Gateway, wenn der Hybrid keine liefert (Anlage ohne Hybrid)."""
     a = next((x for x in akkus_gx or [] if x["online"]), None)
@@ -697,10 +735,13 @@ def jetzt(daten):
     _offline_unbekannt(p, online, netzquelle)
     akkus_gx = _akkus_gx(daten, jetzt_t)
     _summen_ueber_rollen(daten, p, m, online, netzquelle, ac, shelly_w, lasten_w, akkus_gx)
+    einzeln, gesamt_kwh = _akkus_einzeln(daten, akkus_gx)
+    if p.get("soc") is not None and einzeln and all(a["kapazitaet_kwh"] and a["soc"] is not None for a in einzeln):
+        p["soc"] = sum(a["soc"] * a["kapazitaet_kwh"] for a in einzeln) / sum(a["kapazitaet_kwh"] for a in einzeln)   # Gesamtakku: nach Größe gewichtet
     h_aus = not online["hybrid"]
     ohne_hybrid = bool(getattr(m, "ohne_hybrid", False))             # Zeitachse nur aus den Zählerwerten: die Anlage hat keinen Hybrid, also auch keine Anzeige dafür
     return {
-        "zeit": time.time(), "fluss": p, "alter_hybrid_s": round(alter), "netzquelle": netzquelle, "akku": dict(_akku_gx_info(_akku_info(daten, m, h_aus), akkus_gx), ladegrenzen=_ladegrenzen(daten, akkus_gx), hinweise=akkuwerte.hinweise(daten), details=akkuwerte.details(daten), pflege=akkupflege.zeichen(daten, time.time())),
+        "zeit": time.time(), "fluss": p, "alter_hybrid_s": round(alter), "netzquelle": netzquelle, "akku": dict(_cloud_entladegrenze(daten, _akku_gx_info(_akku_info(daten, m, h_aus), akkus_gx)), einzeln=einzeln, **({"kapazitaet_kwh": gesamt_kwh} if gesamt_kwh else {}), ladegrenzen=_ladegrenzen(daten, akkus_gx), hinweise=akkuwerte.hinweise(daten), details=akkuwerte.details(daten), pflege=akkupflege.zeichen(daten, time.time())),
         "geraete": {
             **({} if ohne_hybrid else {"hybrid": {"ok": online["hybrid"], "runmode": None if h_aus else m.runmode, "fehler": None if h_aus else m.fehler, "leistung_w": p["hybrid"],
                                                   "soc": p["soc"], "pv_w": None if h_aus else round(m.pv_w), "akku_w": p["akku"]}}),
@@ -897,7 +938,7 @@ def _konfig_hinweise(daten, max_alter=20.0):
 
 
 # Lesen geht ohne Anmeldung; diese Abfragen gehören zu den Einstellungen und brauchen sie.
-NUR_ANGEMELDET = ("/api/sicherung", "/api/watchdog", "/api/fernzugang", "/api/regler", "/api/system", "/api/geraete/einstellungen", "/api/netzbetreiber/qr", "/api/netzbetreiber/nachweis.pdf", "/api/stammdaten")
+NUR_ANGEMELDET = ("/api/sicherung", "/api/watchdog", "/api/fernzugang", "/api/regler", "/api/system", "/api/geraete/einstellungen", "/api/netzbetreiber/qr", "/api/netzbetreiber/nachweis.pdf", "/api/stammdaten", "/api/cloud")
 # Ohne Anmeldung ist nicht zu sehen, was man nicht darf: die Seite bekommt die Marke `emm-gast`; alles mit der Klasse `nur-angemeldet` und der Menüpunkt „Einstellungen“ sind weg.
 GAST_KOPF = (b"<head><script>document.documentElement.classList.add('emm-gast')</script>"
              b"<style>.emm-gast .nur-angemeldet,.emm-gast nav.menue a[href^='/einstellungen']{display:none!important}</style>")
@@ -1120,6 +1161,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
                                                                    "zustand": sicherung_konfig.zustand_lesen(), "jetzt": time.time()}))
             elif pfad == "/api/geraete":
                 self._senden(200, "application/json", json.dumps(_geraete_antwort(self.daten)))
+            elif pfad == "/api/cloud":
+                self._senden(200, "application/json", json.dumps(_cloud_antwort(self.daten)))
             elif pfad == "/api/geraete/suche":
                 self._senden(200, "application/json", json.dumps(geraetesuche.status(self.daten)))
             elif pfad == "/api/erzeuger":
@@ -1412,6 +1455,16 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 self._senden(200, "application/json", json.dumps(dict(geraeteregister.einrichten(
                     self.daten, d.get("schluessel"), d.get("funktion"), d.get("name"), d.get("komponente"), d.get("ausgang"), d.get("nennleistung_w"),
                     d.get("auf_shelly") is True, d.get("weg") or None), ok=True)))
+            elif pfad == "/api/cloud/anbinden":
+                geraete = cloudkonto.anbinden(self.daten, d.get("anbieter"), d.get("email"), d.get("passwort"), d.get("land"))
+                geraeteregister.funde_eintragen(self.daten, geraeteregister.funde_cloud("anker", cloudkonto.ANBIETER["anker"], geraete))
+                self._senden(200, "application/json", json.dumps({"ok": True, "hinweis": "Angebunden: %d Geräte gefunden. Sie stehen unten unter der Cloud und werden einzeln eingerichtet." % len(geraete)}))
+            elif pfad == "/api/cloud/trennen":
+                if d.get("bestaetigt") is not True:
+                    raise cloudkonto.CloudKontoFehler("Bitte zuerst bestätigen")
+                geraeteregister.cloud_entfernen(self.daten, "anker")
+                cloudkonto.trennen(self.daten)
+                self._senden(200, "application/json", json.dumps({"ok": True}))
             elif pfad == "/api/geraete/adapter_fund":
                 self._senden(200, "application/json", json.dumps({"ok": True, "schluessel": geraeteregister.adapter_erkennen(self.daten, str(d.get("adapter") or ""))}))
             elif pfad == "/api/geraete/fund_status":
@@ -1427,6 +1480,9 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 self._senden(200, "application/json", json.dumps({"ok": True}))
             elif pfad == "/api/geraete/akku_grenze":
                 geraeteregister.akku_grenze_setzen(self.daten, d.get("schluessel"), d.get("max_ladestrom_a"))
+                self._senden(200, "application/json", json.dumps({"ok": True}))
+            elif pfad == "/api/geraete/akku_leistung":
+                geraeteregister.akku_leistung_setzen(self.daten, d.get("schluessel"), d.get("max_laden_w"), d.get("max_entladen_w"))
                 self._senden(200, "application/json", json.dumps({"ok": True}))
             elif pfad == "/api/geraete/suche_starten":
                 self._senden(200, "application/json", json.dumps({"ok": True, "gestartet": geraetesuche.starten(self.daten)}))
@@ -1453,7 +1509,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 self._senden(200, "application/json", json.dumps({"ok": True, "abgebrochen": lasten.analyse_abbrechen()}))
             else:
                 self._senden(404, "application/json", json.dumps({"fehler": "nicht gefunden"}))
-        except (fernzugang_kern.FernzugangFehler, fernzugang_dienst.FernzugangDienstFehler, geraetesuche.SuchFehler, zugaenge.ZugangFehler, lasten.LastenFehler, geraeteregister.RegisterFehler, anlage.AnlageFehler, aktualisierung.AktualisierungFehler, modbus_suche.SucheFehler, regler_dienst.ReglerDienstFehler) as e:
+        except (fernzugang_kern.FernzugangFehler, fernzugang_dienst.FernzugangDienstFehler, geraetesuche.SuchFehler, zugaenge.ZugangFehler, lasten.LastenFehler, geraeteregister.RegisterFehler, cloudkonto.CloudKontoFehler, anlage.AnlageFehler, aktualisierung.AktualisierungFehler, modbus_suche.SucheFehler, regler_dienst.ReglerDienstFehler) as e:
             self._senden(400, "application/json", json.dumps({"fehler": str(e)}))
         except UnicodeDecodeError:
             self._senden(400, "application/json", json.dumps({"fehler": "Ungültige Anfrage"}))
@@ -1464,6 +1520,15 @@ class Handler(http.server.BaseHTTPRequestHandler):
 
     def log_message(self, *a):
         pass
+
+
+def _cloud_antwort(daten):
+    """Angebundenes Cloud-Konto (ohne Passwort) und die zuletzt gelesenen Werte; fragt die Cloud höchstens einmal je `cloudkonto.MAX_ALTER_S`."""
+    k = cloudkonto.konto(daten)
+    if k is None:
+        return {"konto": None, "geraete": {}, "fehler": None, "ts": None}
+    stand = cloudkonto.werte(daten)
+    return {"konto": {"email": k["email"], "land": k["land"]}, "geraete": stand.get("geraete") or {}, "fehler": stand.get("fehler"), "ts": stand.get("ts")}
 
 
 def _geraete_antwort(daten):

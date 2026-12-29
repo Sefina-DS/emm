@@ -18,6 +18,7 @@ import os
 import time
 
 from emm.kern import netzschalten
+from emm.kern import speicherorte
 from emm.kern import lastautomatik, lasten
 
 KONFIG_DATEI = "lasttreiber.json"
@@ -97,6 +98,8 @@ def zustand_lesen(daten):
 
 
 def _zustand_schreiben(daten, zt):
+    if zustand_lesen(daten)["eigen"] == zt["eigen"] and os.path.isfile(_zustand_pfad(daten)):
+        return                                          # unverändert: die Karte nicht beschreiben
     os.makedirs(os.path.join(daten, "bericht"), exist_ok=True)
     pfad = _zustand_pfad(daten)
     tmp = pfad + ".tmp"
@@ -184,6 +187,7 @@ def status_ergaenzen(daten, cfg, zt, aktionen, liste):
     s["treiber"] = {"aktiv": cfg["aktiv"], "freigegeben": cfg["freigegeben"], "eigen": sorted(zt["eigen"]), "aktionen": list(liste)}
     s["hinweis"] = ("Echtbetrieb: Die Automatik schaltet die freigegebenen Lasten (Auto-Aus im Gerät, Nachtriggern alle %d s)." % cfg["retrigger_s"]
                     if cfg["aktiv"] else "Schattenbetrieb: Es wird nichts geschaltet.")
+    pfad = speicherorte.status_schreibpfad(daten, lastautomatik.STATUS_DATEI)
     tmp = pfad + ".tmp"
     with open(tmp, "w", encoding="utf-8") as f:
         json.dump(s, f, ensure_ascii=False)

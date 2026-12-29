@@ -18,6 +18,7 @@ import time
 from emm.kern import akkuwerte
 from emm.kern import einspeisung
 from emm.kern import netzschalten
+from emm.kern import speicherorte
 from emm.kern import erzeuger_aus
 from emm.kern import akkupuffer, anlage, ladedeckel, netzgrenze, prognose, sonne
 
@@ -59,7 +60,7 @@ class Konfig:
 
 
 TAGES_DATEI = "last_tageszaehler.json"      # überlebt Neustarts des Dienstes: PV-Energie heute (ist/soll) und Hausverbrauch-Glättung
-TAGES_SPEICHERN_ALLE_S = 60.0
+TAGES_SPEICHERN_ALLE_S = 300.0         # selten, weil jedes Speichern die SD-Karte beschreibt
 
 
 def _pfad_tag(daten):
@@ -447,7 +448,7 @@ def entscheide(e, lasten, z, cfg):
 # --- Anbindung an die Messwerte und Dateien ---------------------------------------------------------------------------------
 
 def _pfad_status(daten):
-    return os.path.join(daten, "bericht", STATUS_DATEI)
+    return speicherorte.status_lesepfad(daten, STATUS_DATEI)
 
 
 def baue_eingabe(daten, jetzt_fn=None, live_fn=None, anlage_d=None, t=None, eigen=None, gesperrt=None):
@@ -518,7 +519,7 @@ def konfig_aus_anlage(a, daten=None):
 
 def schreibe_status(daten, ent, z, ereignisse_liste, cfg):
     os.makedirs(os.path.join(daten, "bericht"), exist_ok=True)
-    pfad = _pfad_status(daten)
+    pfad = speicherorte.status_schreibpfad(daten, STATUS_DATEI)
     tmp = pfad + ".tmp"
     with open(tmp, "w", encoding="utf-8") as f:
         json.dump({"stand": ent["t"], "entscheidung": ent, "ereignisse": ereignisse_liste[-30:], "konfig": dataclasses.asdict(cfg),

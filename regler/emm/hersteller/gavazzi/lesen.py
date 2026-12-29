@@ -76,13 +76,16 @@ def ladeschalter(g, timeout=2.0):
 
 
 def lese(g, timeout):
-    """Ein Lesevorgang (Verbindung je Vorgang); Rohwerte. Mit `treiber` = `victron-gx` ist das Gerät ein Netzzähler oder ein PV-Wechselrichter hinter einem Victron GX."""
+    """Ein Lesevorgang (Verbindung je Vorgang); Rohwerte. Mit `treiber` = `victron-gx` ist das Gerät ein Netzzähler oder ein PV-Wechselrichter hinter einem Victron GX. Mit `treiber` = `anker` ist es der Netzzähler von Anker."""
     if g.get("treiber") == "victron-gx":
         from emm.hersteller.victron import gx
         if g.get("art") == ART_AKKU:
             from emm.hersteller.victron import mqtt
             return dict(gx.lese_akku(g["ip"], g["port"], g["unit"], timeout), **mqtt.zusatz(g["ip"], g["unit"]))
         return (gx.lese_netz if g.get("art") == ART_NETZ else gx.lese_pv)(g["ip"], g["port"], g["unit"], timeout)
+    if g.get("treiber") == "anker":
+        from emm.hersteller.anker import zaehler
+        return zaehler.lese_netz(g["ip"], g["port"], g["unit"], timeout)
     return em24.lese(g["ip"], g["port"], g["unit"], timeout)
 
 

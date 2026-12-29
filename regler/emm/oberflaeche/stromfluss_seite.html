@@ -329,6 +329,14 @@ function pflegeZeichnen(p) {
   z.title = text;
   z.setAttribute('aria-label', text);
 }
+function akkuEinzeln(l, liste) {                      // mehrere Akkus (Gateway oder Cloud): je Akku eine Zeile mit Ladestand, Kapazität und was er gerade tut
+  if (liste.length < 2) return;
+  liste.forEach(x => {
+    const tut = x.w == null ? '' : Math.abs(x.w) < MIN_W ? 'ruht' : (x.w > 0 ? 'lädt ' : 'entlädt ') + fmt(Math.abs(x.w));
+    zeileKV(l, x.name, x.soc == null ? '–' : Math.round(x.soc) + ' %',
+            [x.kapazitaet_kwh ? kwh(x.kapazitaet_kwh) + ' kWh' : '', tut, x.online ? '' : 'keine aktuellen Werte'].filter(Boolean).join(' · '), x.online ? '' : 'bad');
+  });
+}
 function akkuAktualisieren() {
   const p = akkuProbleme(solar.jetzt), a = (solar.jetzt || {}).akku || {}, pf = a.pflege || {};
   const hinweise = (a.hinweise || []).concat(pf.abgebrochen ? ['Vollladen abgebrochen: ' + pf.abgebrochen] : []);
@@ -359,12 +367,14 @@ function akkuFenster(probleme) {
   const gespeichert = soc != null && kap ? soc / 100 * kap : null;
   zeileKV(l, 'Ladestand', soc == null ? '–' : Math.round(soc) + ' %',
           gespeichert == null ? '' : '≈ ' + kwh(gespeichert) + ' kWh von ' + kwh(kap) + ' kWh gespeichert');
+  akkuEinzeln(l, a.einzeln || []);
   if (soc != null && kap && grenze != null) {
     const nutz = Math.max(0, (soc - grenze) / 100 * kap);
     zeileKV(l, 'Entladegrenze', Math.round(grenze) + ' %', 'darüber noch nutzbar: ≈ ' + kwh(nutz) + ' kWh');
   }
   const MODI = ['Self Use', 'Feed-in Priority', 'Backup', 'Manual', 'Peak Shaving', 'TOU'], modus = a.arbeitsmodus == null ? null : (MODI[a.arbeitsmodus] || 'Modus ' + a.arbeitsmodus);
   $('akku-fuss').textContent = a.entlade_quelle === 'hybrid' ? 'Die Entladegrenze wird aus dem Hybrid gelesen (Arbeitsmodus ' + modus + ', jede Minute neu geprüft).'
+    : a.entlade_quelle === 'cloud' ? 'Die Entladegrenze kommt aus der Cloud (Einstellung in der App des Herstellers).'
     : a.entlade_quelle === 'modus' ? 'Arbeitsmodus ' + modus + ': Für diesen Modus gibt es keine einzelne Entladegrenze, deshalb keine Anzeige.'
     : grenze != null ? (a.art === 'hybrid' && (d.geraete || {}).hybrid ? 'Die Entladegrenze ist ein fester Wert (die Einstellung im Hybrid ist gerade nicht lesbar).' : 'Die Entladegrenze ist ein fester Wert.') : '';
   let prog = '';
@@ -385,7 +395,7 @@ function akkuFenster(probleme) {
   zeileKV(l, 'Spannung · Strom', v0 == null ? '–' : (v0 === 0 ? '0 V' : v0.toLocaleString('de-DE', {maximumFractionDigits: 0}) + ' V · ' + (st == null ? '–' : st.toLocaleString('de-DE', {minimumFractionDigits: 1, maximumFractionDigits: 1}) + ' A')),
           v0 === 0 ? 'Akku im Ruhezustand (an der Entladegrenze)' : '');
   zeileKV(l, 'Temperatur', t == null ? '–' : t.toLocaleString('de-DE', {maximumFractionDigits: 0}) + ' °C', '');
-  zeileKV(l, 'Angeschlossen an', a.haengt_an || '–', a.bms_ok === true ? 'BMS verbunden' : a.bms_ok === false ? 'BMS nicht verbunden' : '');
+  if ((a.einzeln || []).length < 2) zeileKV(l, 'Angeschlossen an', a.haengt_an || '–', a.bms_ok === true ? 'BMS verbunden' : a.bms_ok === false ? 'BMS nicht verbunden' : '');
   zeileKV(l, 'Heute', s.akku_laden == null ? 'wird geladen …' : kwh(s.akku_laden) + ' kWh geladen', s.akku_entladen == null ? '' : kwh(s.akku_entladen) + ' kWh entladen');
 }
 function akkuDetails(liste) {                               // zugeklappt: Zellen, Temperaturen, die einzelnen Ladestände

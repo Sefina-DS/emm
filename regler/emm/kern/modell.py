@@ -18,6 +18,7 @@ STANDARD_ROLLEN = {
     "shelly": ("erzeuger",),        # Balkon-PV am Shelly
     "opendtu": ("erzeuger",),       # Hoymiles-Wechselrichter an einer OpenDTU (HTTP)
     "http-stick": ("erzeuger",),       # Wechselrichter an einem WLAN-Stick (HTTP)
+    "anker-cloud": ("erzeuger",),      # PV eines Speichers aus der Anker-Cloud
     "modbus-zaehler": ("erzeuger",),   # Erzeugungsanlage hinter einem Modbus-Zähler (zum Beispiel EM24)
     "zaehler": ("netzzaehler",),    # der gewählte Netz-Messpunkt (Zähler oder CT-Klemmen), siehe `gui._netz_gerat`
     "lasten": ("last",),            # Summe der Dynamischen Lasten

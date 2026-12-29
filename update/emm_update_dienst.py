@@ -105,7 +105,10 @@ def lastautomatik_einschalten(daten, run=None):
 
 # Geräte über HTTP: Bauart in anlage.json -> (Verbindung, Treiber, Zeitgrenze in s)
 # Der Stick darf schreiben (Leistung begrenzen); ob EMM es tut, entscheidet die Freigabe je Gerät in anlage.json.
-HTTP_VERBINDUNGEN = {"opendtu": ("opendtu-http-01", "hoymiles", 3.0, "true"), "http-stick": ("stick-http-01", "growatt", 4.0, "true")}
+HTTP_VERBINDUNGEN = {"opendtu": ("opendtu-http-01", "hoymiles", 3.0, "true"), "http-stick": ("stick-http-01", "growatt", 4.0, "true"),
+                    "anker-cloud": ("anker-cloud-01", "anker", 10.0, "false")}
+# Cloud-Verbindungen fragen seltener (die Cloud selbst höchstens einmal je Minute, die Werte dazwischen kommen aus dem Zwischenspeicher)
+HTTP_INTERVALL = {"anker-cloud": 30}
 
 
 MARKE = "# Von EMM angelegt"
@@ -126,8 +129,8 @@ def http_dienste_einschalten(daten, ordner="/etc/emm/kommunikator", run=None):
             continue
         dienst = "emm-kommunikator@%s.service" % name
         pfad = os.path.join(ordner, name + ".toml")
-        soll = ('%s: nur diese Datei pflegt EMM. Die Geräte stehen in anlage.json.\ntransport = "http-rpc"\ntreiber = "%s"\nintervall_s = 5\ntimeout_s = %.1f\n'
-                'arbeiter = 4\nschreiben = %s\n%s\n[quellen]\nanlage = "%s"\n' % (MARKE, treiber, grenze, schreiben, "zaehlerausgang = true\n" if art == "opendtu" else "",
+        soll = ('%s: nur diese Datei pflegt EMM. Die Geräte stehen in anlage.json.\ntransport = "http-rpc"\ntreiber = "%s"\nintervall_s = %d\ntimeout_s = %.1f\n'
+                'arbeiter = 4\nschreiben = %s\n%s\n[quellen]\nanlage = "%s"\n' % (MARKE, treiber, HTTP_INTERVALL.get(art, 5), grenze, schreiben, "zaehlerausgang = true\n" if art == "opendtu" else "",
                                                                               os.path.join(daten, "konfig", "anlage.json").replace("\\", "/")))
         try:
             with open(pfad, encoding="utf-8") as f:
