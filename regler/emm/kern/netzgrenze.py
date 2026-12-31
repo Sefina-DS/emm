@@ -17,7 +17,7 @@ import math
 import os
 import time
 
-from emm.kern import netzprobe
+from emm.kern import netzprobe, speicherorte
 
 QUELLEN = {"eebus": "eebus_lpc.json"}                # Name (= konfig/<name>.json) -> Statusdatei in bericht/
 ERSATZ_W = 4200.0
@@ -58,7 +58,7 @@ def _quelle_lesen(daten, name, datei, t):
         return None
     ersatz = k["failsafe_w"] if _zahl(k.get("failsafe_w")) else ersatz_w(daten)
     try:
-        s = _json_lesen(os.path.join(daten, "bericht", datei))
+        s = _json_lesen(speicherorte.status_lesepfad(daten, datei))
         stand, grenze, failsafe, bis = s["stand"], s["grenze_w"], s["failsafe_w"], s["gueltig_bis"]
         if not (_zahl(stand) and _zahl(failsafe) and (grenze is None or _zahl(grenze)) and (bis is None or _zahl(bis))):
             raise ValueError

@@ -25,6 +25,7 @@ for kandidat in (os.path.join(HIER, "..", "regler"), "/opt/emm"):
         break
 from emm.kern import fernzugang as fz                            # noqa: E402
 from emm.betrieb import fernzugang as fb                         # noqa: E402
+from emm.kern import speicherorte                                # noqa: E402
 
 ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"                    # ohne 0, O, 1, I
 SPERRE_NACH = 5
@@ -94,7 +95,7 @@ class Fernzugang:
     def _setze(self, zustand, meldung="", **kw):
         d = {"zustand": zustand, "meldung": meldung, "zeit": int(self.jetzt())}
         d.update(kw)
-        fb.schreibe(self.p["status"], d)
+        fb.schreibe(fb.status_schreibpfad(self.p["status"]), d)
         self.letzter_status = self.jetzt()
 
     def _schreibe_geheim(self, pfad, text):
@@ -105,7 +106,7 @@ class Fernzugang:
             with open(tmp, "w", encoding="utf-8") as f:
                 f.write(text)
             os.chmod(tmp, 0o600)
-            os.replace(tmp, pfad)
+            speicherorte.ersetze(tmp, pfad)
         finally:
             os.umask(alt)
 
@@ -267,7 +268,7 @@ class Fernzugang:
                 os.chmod(ordner, 0o700)
         except (AttributeError, OSError):
             pass
-        os.replace(tmp, pfad)
+        speicherorte.ersetze(tmp, pfad)
 
     def _ssh_eintragen(self):
         antw = fb.lies(self.f["antwort"], {}) or {}
@@ -355,16 +356,16 @@ class Fernzugang:
                 getattr(self, art)(a)
             except fz.FernzugangFehler as e:
                 self._protokoll("abgelehnt (%s): %s" % (art, e))
-                alt = fb.lies(self.p["status"], {"zustand": "aus"})
+                alt = fb.lies(fb.status_lesepfad(self.p["status"]), {"zustand": "aus"})
                 alt["letzter_fehler"] = str(e)
                 alt["zeit"] = int(self.jetzt())
                 if alt.get("zustand") == "arbeitet":
                     alt["zustand"] = "aus"
-                fb.schreibe(self.p["status"], alt)
+                fb.schreibe(fb.status_schreibpfad(self.p["status"]), alt)
             else:
-                s = fb.lies(self.p["status"], {})
+                s = fb.lies(fb.status_lesepfad(self.p["status"]), {})
                 s.pop("letzter_fehler", None)
-                fb.schreibe(self.p["status"], s)
+                fb.schreibe(fb.status_schreibpfad(self.p["status"]), s)
             return
         if self.jetzt() - self.letzter_status >= STATUS_ABSTAND_S:
             self.letzter_status = self.jetzt()

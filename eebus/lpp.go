@@ -73,7 +73,7 @@ func (d *dienst) statusLPP(t time.Time) {
 		return
 	}
 	s["stand"] = float64(t.UnixMilli()) / 1000
-	if err := schreibe(filepath.Join(d.daten, "bericht", "eebus_lpp.json"), s); err != nil {
+	if err := d.legeAb("eebus_lpp.json", s); err != nil {
 		log.Println("Statusdatei:", err)
 		return
 	}

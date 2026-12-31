@@ -135,3 +135,24 @@ def einrichten(ip, zugang, url, wechselrichter, bestaetigt=False, anfrage=None, 
     except (KeyError, IndexError, TypeError, AttributeError):
         return {"ok": False, "fehler": "Die Antwort der DTU sieht anders aus als erwartet (%s)" % stand}
     return {"ok": True, "warnungen": warnungen, "serials": [w["serial"] for w in wechselrichter if w["regelbar"]], "meldung": " ".join(["Eingerichtet. Die DTU liest %s und regelt jetzt selbst." % t.get("message")] + warnungen)}
+
+
+def beenden(ip, zugang, bestaetigt=False, anfrage=None):
+    """Schaltet den eigenen Regler der DTU wieder aus (der eingetragene Zähler bleibt stehen). Ohne `bestaetigt` wird nur gelesen. An einem Gerät noch nicht erprobt."""
+    anfrage = anfrage or _anfrage
+    try:
+        alt = anfrage(ip, "/api/powerlimiter/config", zugang)
+        if "enabled" not in alt or "inverters" not in alt:
+            raise KeyError("powerlimiter")
+        if not alt["enabled"]:
+            return {"ok": True, "vorschau": [], "meldung": "Der Regler der DTU ist schon aus."}
+        if not bestaetigt:
+            return {"ok": True, "vorschau": ["Dynamic Power Limiter: ausschalten"]}
+        a = anfrage(ip, "/api/powerlimiter/config", zugang, dict(copy.deepcopy(alt), enabled=False))
+        if a.get("type") != "success":
+            return {"ok": False, "fehler": "Die DTU hat die Änderung nicht angenommen: %s" % a.get("message")}
+    except OpenDtuFehler as e:
+        return {"ok": False, "fehler": str(e)}
+    except (KeyError, IndexError, TypeError, AttributeError):
+        return {"ok": False, "fehler": "Die Antwort der DTU sieht anders aus als erwartet (nichts geändert)"}
+    return {"ok": True, "meldung": "Der Regler der DTU ist aus. Ein zuletzt gesetztes Limit kann stehen bleiben, bitte in der DTU prüfen."}

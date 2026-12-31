@@ -18,6 +18,7 @@ import re
 import time
 
 from emm import version
+from emm.kern import speicherorte
 
 PFAD = "/var/lib/emm-update/gui/aktualisierung.json"
 PFAD_ALT = "/etc/emm/aktualisierung.json"                          # bis 0.1.0-beta.3; wird noch gelesen, wenn der neue Pfad fehlt
@@ -54,7 +55,7 @@ def _schreibe(pfad, inhalt):
     tmp = pfad + ".tmp"
     with open(tmp, "w", encoding="utf-8") as f:
         json.dump(inhalt, f, ensure_ascii=False, indent=1)
-    os.replace(tmp, pfad)
+    speicherorte.ersetze(tmp, pfad)
 
 
 # ---- Einstellungen ----
@@ -120,12 +121,25 @@ def im_fenster(e, jetzt=None):
     return von <= m < bis if von < bis else (m >= von or m < bis)
 
 
+def dienst_lesepfad(karte):
+    """Lebenszeichen des Update-Dienstes: die Kopie im Arbeitsspeicher, wenn es um den echten Zustandsordner geht."""
+    if os.path.dirname(karte) != ZUSTANDSDIR:
+        return karte
+    return speicherorte.neuere(os.path.join(speicherorte.STATUS_ROOT, "update_dienst.json"), karte)
+
+
+def dienst_schreibpfad(karte):
+    if os.path.dirname(karte) != ZUSTANDSDIR:
+        return karte
+    return speicherorte.root_schreibpfad("update_dienst.json", karte)
+
+
 # ---- Zustand lesen ----
 
 def zustand(zustand_dir=None, jetzt=None):
     p = _pfade(zustand_dir)
     t = jetzt if jetzt is not None else time.time()
-    dienst = _lies(p["dienst"], None)
+    dienst = _lies(dienst_lesepfad(p["dienst"]), None)
     return {"status": _lies(p["status"], None), "verfuegbar": _lies(p["verfuegbar"], None), "lauf": _lies(p["lauf"], None),
             "pruefung": _lies(p["pruefung"], None), "erinnerung": _lies(p["erinnerung"], None), "quittung": _lies(p["quittung"], None),
             "dienst_lebt": bool(dienst and t - float(dienst.get("ts", 0)) <= LEBENSZEICHEN_MAX_S)}

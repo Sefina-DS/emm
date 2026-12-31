@@ -14,6 +14,7 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"reflect"
 	"sync"
 	"syscall"
 	"time"
@@ -72,6 +73,43 @@ func (d *dienst) protokoll(art string, werte map[string]any) {
 	log.Println(string(zeile))
 }
 
+const standardDaten, ramOrdner = "/mnt/emmdata/data", "/run/emm/status"
+
+// Wo die Statusdatei liegt: beim echten Datenordner im Arbeitsspeicher (schont die SD-Karte), sonst unter bericht/.
+func (d *dienst) statusPfad(name string) string {
+	if filepath.ToSlash(filepath.Clean(d.daten)) == standardDaten {
+		if s, err := os.Stat(ramOrdner); err == nil && s.IsDir() {
+			return filepath.Join(ramOrdner, name)
+		}
+	}
+	return filepath.Join(d.daten, "bericht", name)
+}
+
+// Schreibt den Status in den Arbeitsspeicher, auf die Karte nur, wenn sich außer dem Zeitstempel etwas geändert hat oder die Kopie dort eine Stunde alt ist.
+// meldeLuecke braucht sie nach einem Neustart.
+func (d *dienst) legeAb(name string, v map[string]any) error {
+	ram, karte := d.statusPfad(name), filepath.Join(d.daten, "bericht", name)
+	if ram == karte || schreibe(ram, v) != nil {
+		return schreibe(karte, v)
+	}
+	if s, err := os.Stat(karte); err == nil && time.Since(s.ModTime()) < time.Hour && gleichOhneStand(karte, v) {
+		return nil
+	}
+	return schreibe(karte, v)
+}
+
+func gleichOhneStand(pfad string, v map[string]any) bool {
+	var alt, neu map[string]any
+	a, err1 := os.ReadFile(pfad)
+	b, err2 := json.Marshal(v)
+	if err1 != nil || err2 != nil || json.Unmarshal(a, &alt) != nil || json.Unmarshal(b, &neu) != nil {
+		return false
+	}
+	delete(alt, "stand")
+	delete(neu, "stand")
+	return reflect.DeepEqual(alt, neu)
+}
+
 // atomar schreiben: Verbraucher sehen nie eine halbe Datei
 func schreibe(pfad string, v any) error {
 	b, err := json.Marshal(v)
@@ -97,7 +135,7 @@ func (d *dienst) status(t time.Time) {
 		return
 	}
 	s["stand"] = float64(t.UnixMilli()) / 1000
-	if err := schreibe(filepath.Join(d.daten, "bericht", "eebus_lpc.json"), s); err != nil {
+	if err := d.legeAb("eebus_lpc.json", s); err != nil {
 		log.Println("Statusdatei:", err)
 		return
 	}
@@ -167,11 +205,11 @@ func ladeKonfig(daten string) (Konfig, error) {
 func (d *dienst) statusAus() {
 	s := map[string]any{"version": 1, "zustand": "aus", "grenze_w": nil, "gueltig_bis": nil, "failsafe_w": 4200,
 		"stand": float64(time.Now().UnixMilli()) / 1000}
-	if err := schreibe(filepath.Join(d.daten, "bericht", "eebus_lpc.json"), s); err != nil {
+	if err := d.legeAb("eebus_lpc.json", s); err != nil {
 		log.Println("Statusdatei:", err)
 	}
 	s["failsafe_w"] = nil
-	if err := schreibe(filepath.Join(d.daten, "bericht", "eebus_lpp.json"), s); err != nil {
+	if err := d.legeAb("eebus_lpp.json", s); err != nil {
 		log.Println("Statusdatei:", err)
 	}
 }
@@ -182,7 +220,10 @@ func (d *dienst) meldeLuecke() {
 		Zustand string  `json:"zustand"`
 		Stand   float64 `json:"stand"`
 	}
-	b, err := os.ReadFile(filepath.Join(d.daten, "bericht", "eebus_lpc.json"))
+	b, err := os.ReadFile(d.statusPfad("eebus_lpc.json"))
+	if err != nil { // nach einem Neustart des Geräts ist der Arbeitsspeicher leer
+		b, err = os.ReadFile(filepath.Join(d.daten, "bericht", "eebus_lpc.json"))
+	}
 	if err != nil || json.Unmarshal(b, &s) != nil {
 		return
 	}

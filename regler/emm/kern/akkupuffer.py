@@ -16,6 +16,7 @@ import dataclasses
 import json
 import os
 
+from emm.kern import speicherorte
 from emm.kern import ladedeckel
 
 DATEI = "akkuregeln.json"
@@ -66,7 +67,7 @@ def speichern(daten, entladen_erlaubt, reserve_soc):
     tmp = _pfad(daten) + ".tmp"
     with open(tmp, "w", encoding="utf-8") as f:
         json.dump({"version": 1, "akkupuffer": {"entladen_erlaubt": entladen_erlaubt, "reserve_soc": int(r)}}, f)
-    os.replace(tmp, _pfad(daten))
+    speicherorte.ersetze(tmp, _pfad(daten))
 
 
 def _kwh(w, dt):

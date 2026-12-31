@@ -169,12 +169,36 @@ def cloud_aus_fund(daten, schluessel, fund, name=None, nennleistung_w=None):
         raise anlage.AnlageFehler("Der Name ist schon vergeben")
     eintrag = {"schluessel": schluessel, "seriennr": ang["seriennr"], "name": n, "modell": fund.get("modell"), "art": "anker-cloud", "kennung": schluessel,
                "vorzeichen": "positiv", "transport": {"art": "http", "aktiv": True, "host": "anker-cloud"},
-               "eingaenge": [{"nr": 1, "belegt": True, "module": None, "modul_wp": None, "neigung_grad": None, "azimut_grad": None, "verschattung_prozent": 0}]}
+               "eingaenge": [_eingang(i + 1) for i in range(ang.get("eingaenge") or 1)]}          # so viele, wie die Cloud je Gerät nennt
     if leistung:
         eintrag["nennleistung_w"] = leistung
         eintrag["nennleistung_quelle"] = "Eingabe"
     d["wechselrichter"].append(eintrag)
     anlage._speichere(daten, d)
+
+
+def _eingang(nr):
+    return {"nr": nr, "belegt": True, "module": None, "modul_wp": None, "neigung_grad": None, "azimut_grad": None, "verschattung_prozent": 0}
+
+
+def cloud_eingaenge_nachziehen(daten, funde):
+    """Ergänzt bei schon eingerichteten Cloud-Speichern die fehlenden Eingänge, wenn die Cloud mehr nennt. Vorhandene Angaben bleiben, es wird nichts entfernt."""
+    zahl = {f["schluessel"]: (f.get("angaben") or {}).get("eingaenge") for f in funde}
+    namen = {f["schluessel"]: f.get("name") for f in funde}
+    d, neu = anlage.lade(daten), 0
+    for w in d["wechselrichter"]:
+        name, modell = namen.get(w.get("schluessel")), str(w.get("modell"))
+        unbenannt = w.get("name") == modell or str(w.get("name")).startswith(modell + " (")          # nur ein Modellname: den aus der App übernehmen
+        if name and unbenannt and name != w.get("name") and not any(x.get("name", "").lower() == name.lower() for x in d["wechselrichter"]):
+            w["name"] = name
+            neu += 1
+        n, da = zahl.get(w.get("schluessel")), w.get("eingaenge") or []
+        if n and len(da) < n:
+            w["eingaenge"] = da + [_eingang(i + 1) for i in range(len(da), n)]
+            neu += 1
+    if neu:
+        anlage._speichere(daten, d)
+    return neu
 
 
 VORZEICHEN = ("auto", "betrag", "positiv", "negativ")

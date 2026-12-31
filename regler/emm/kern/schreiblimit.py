@@ -24,6 +24,7 @@ import os
 import threading
 import time
 
+from emm.kern import speicherorte
 from emm.kern import profilsuche
 
 VERSION = 1
@@ -123,7 +124,7 @@ def _atomar(pfad, obj):
     tmp = pfad + ".tmp"
     with open(tmp, "w", encoding="utf-8") as f:
         json.dump(obj, f, ensure_ascii=False, indent=1)
-    os.replace(tmp, pfad)
+    speicherorte.ersetze(tmp, pfad)
 
 
 # Standardwerte aus der Schreib-Whitelist des Geräteprofils (Geräte-Schicht, Schritt 4). Die Datei `<profil>.schreiben.toml` liegt neben dem lesenden Profil

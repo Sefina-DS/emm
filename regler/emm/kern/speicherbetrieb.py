@@ -39,7 +39,7 @@ def speichern(daten, werte):
     pfad = os.path.join(ordner, "speicher.json")
     with open(pfad + ".neu", "w", encoding="utf-8") as f:
         json.dump({"rohdaten": art, "roh_tage": tage, "loeschen": loeschen}, f)
-    os.replace(pfad + ".neu", pfad)
+    speicherorte.ersetze(pfad + ".neu", pfad)
     return einstellungen(daten)
 
 

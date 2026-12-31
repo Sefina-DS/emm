@@ -605,7 +605,13 @@ def einspielen(archiv, p=None, sc=None, summe=None, erwartet=None, erzwingen=Fal
             schreibe_json(os.path.join(p.zustand, "status.json"), ergebnis)
         except OSError:
             pass
+        _auf_die_karte()
     return ergebnis
+
+
+def _auf_die_karte():
+    """Nach dem Tausch von Programmdateien alles durchschreiben: die Karte schreibt sonst nur alle paar Minuten."""
+    getattr(os, "sync", lambda: None)()
 
 
 def zurueckrollen(p=None, sc=None, stand=None, ausgabe=print, schlaf=time.sleep, warte_dienst_s=3):
@@ -623,6 +629,7 @@ def zurueckrollen(p=None, sc=None, stand=None, ausgabe=print, schlaf=time.sleep,
     for n in sortiere_dienste(aktiv):
         sc.neustart(n)
         schlaf(warte_dienst_s)
+    _auf_die_karte()
     ausgabe("Zurückgerollt auf %s" % os.path.basename(ziel))
     return ziel
 

@@ -70,6 +70,30 @@ class Auswertung(unittest.TestCase):
     def test_leere_antwort(self):
         self.assertEqual([], cloud.geraete_aus_startseite({"solarbank_info": None, "grid_info": {}}))
 
+    def test_verbund_nennt_nur_summen(self):
+        leer = {"photovoltaic_power": "0", "bat_charge_power": "0", "bat_discharge_power": "0"}
+        d = {"solarbank_info": {"total_charging_power": "1621", "battery_discharge_power": "0", "solarbank_list": [
+            dict(leer, device_pn="AE103", device_sn="A", pv_power={"pv1": "390", "total": "390"}, sub_package_num=0),
+            dict(leer, device_pn="A17C1", device_sn="B", pv_power={"total": "351"}, sub_package_num=3)]}}
+        g = {x["sn"]: x for x in cloud.geraete_aus_startseite(d)}
+        self.assertEqual((390.0, 351.0), (g["A"]["pv_w"], g["B"]["pv_w"]))
+        self.assertAlmostEqual(1621.0, g["A"]["akku_w"] + g["B"]["akku_w"], delta=0.2)
+        self.assertEqual((1270.0, 351.0), (g["A"]["akku_w"], g["B"]["akku_w"]))      # der DC-Speicher lädt höchstens seine eigene PV
+        d["solarbank_info"].update(total_charging_power="0", battery_discharge_power="500")
+        self.assertAlmostEqual(-500.0, sum(x["akku_w"] for x in cloud.geraete_aus_startseite(d)), delta=0.2)
+
+    def test_verbund_mit_altem_pv_wert_und_dc_speicher(self):
+        """Antwort der Anlage am 30.12.2026 14:51: `photovoltaic_power` stand seit über einer Stunde, `pv_power` und die Gesamtwerte liefen."""
+        sb = [("AE103", "A", "310", "80", "390"), ("AE103", "B", "0", "0", "700"), ("A17C1", "C", "367", "47", "5")]
+        d = {"solarbank_info": {"total_charging_power": "0", "battery_discharge_power": "537", "solarbank_list": [
+            {"device_pn": p, "device_sn": s, "photovoltaic_power": alt, "pv_power": {"total": pv}, "output_power": aus, "bat_charge_power": "0", "bat_discharge_power": "0"}
+            for p, s, alt, pv, aus in sb]}}
+        g = {x["sn"]: x for x in cloud.geraete_aus_startseite(d)}
+        self.assertEqual((80.0, 0.0, 47.0), (g["A"]["pv_w"], g["B"]["pv_w"], g["C"]["pv_w"]))
+        self.assertEqual(0.0, g["C"]["akku_w"])
+        self.assertAlmostEqual(-537.0 * 310 / 1010, g["A"]["akku_w"], delta=0.1)
+        self.assertAlmostEqual(-537.0 * 700 / 1010, g["B"]["akku_w"], delta=0.1)
+
     def test_land_bestimmt_server(self):
         self.assertIn("-eu.", cloud.server_fuer("DE"))
         self.assertNotIn("-eu.", cloud.server_fuer("US"))
@@ -183,16 +207,13 @@ class Register(Basis):
         info = gui._cloud_entladegrenze(self.daten, {"entlade_min_soc": 25, "entlade_quelle": "fest"})
         self.assertEqual((10.0, "cloud"), (info["entlade_min_soc"], info["entlade_quelle"]))
 
-    def test_cloud_entfernen_erst_nach_deaktivieren(self):
+    def test_cloud_entfernen_schaltet_vorher_aus(self):
         geraeteregister.einrichten(self.daten, self.k, "erzeuger")
-        with self.assertRaises(geraeteregister.RegisterFehler):
-            geraeteregister.cloud_entfernen(self.daten, "anker")
-        geraeteregister.schalten(self.daten, self.k, "erzeuger", False)
-        with self.assertRaises(geraeteregister.RegisterFehler):              # der Akku ist noch aktiv
-            geraeteregister.cloud_entfernen(self.daten, "anker")
-        geraeteregister.schalten(self.daten, self.k, "akku", False)
         geraeteregister.cloud_entfernen(self.daten, "anker")
         self.assertEqual([], [k for k in geraeteregister.lade(self.daten)["geraete"] if k.startswith("cloud:")])
+        from emm.kern import anlage
+        self.assertEqual([], [w for w in anlage.lade(self.daten)["wechselrichter"] if w.get("art") == "anker-cloud"])
+        self.assertEqual([], geraeteregister.akku_paket(self.daten)["akkus"])
 
     def test_dienst_und_kommunikator(self):
         geraeteregister.einrichten(self.daten, self.k, "erzeuger")
@@ -230,6 +251,43 @@ class Register(Basis):
             ts = json.load(f)["ts"]
         e, fehler = lesen.lese_eintrag(g, 1.0, jetzt=lambda: ts + 400)
         self.assertEqual((None, "Cloud"), (e["w"], fehler))
+
+
+class GleicheNamen(unittest.TestCase):
+    """Zwei gleiche Speicher bekommen unterscheidbare Namen und so viele Eingänge, wie die Cloud nennt."""
+
+    def test_namen_und_eingaenge(self):
+        import shutil
+        import tempfile
+        from emm.kern import anlage, erzeuger, geraeteregister
+        x = {"art": "speicher", "name": "Speicher X", "modell": "X", "pv_eingaenge": 4}
+        funde = geraeteregister.funde_cloud("anker", "Anker", [dict(x, sn="SN000001"), dict(x, sn="SN000002")])
+        self.assertEqual([f["name"] for f in funde[1:]], ["Speicher X (1)", "Speicher X (2)"])
+        daten = tempfile.mkdtemp()
+        try:
+            geraeteregister.funde_eintragen(daten, funde)
+            from emm.oberflaeche import gui
+            r = gui._einbinden(daten, {"schluessel": "cloud:anker"})
+            self.assertEqual(r["meldung"], "Eingebunden: 2 Geräte.")          # keine Fehlermeldung, auch wenn der Erzeuger den Akku mit anlegt
+            wr = anlage.lade(daten)["wechselrichter"]
+            self.assertEqual([len(w["eingaenge"]) for w in wr], [4, 4])
+            self.assertEqual(erzeuger.cloud_eingaenge_nachziehen(daten, funde), 0)
+            benannt = [dict(f, name="Dach") if f["schluessel"].endswith("0002") else f for f in funde]
+            d = anlage.lade(daten)
+            d["wechselrichter"][1]["name"] = "X"                     # wie ein Modellname
+            anlage._speichere(daten, d)
+            self.assertEqual(erzeuger.cloud_eingaenge_nachziehen(daten, benannt), 1)
+            self.assertEqual(anlage.lade(daten)["wechselrichter"][1]["name"], "Dach")
+            d = anlage.lade(daten)
+            d["wechselrichter"][1]["name"] = "Speicher X (2)"
+            anlage._speichere(daten, d)
+            d = anlage.lade(daten)
+            d["wechselrichter"][0].update(name="Keller", eingaenge=d["wechselrichter"][0]["eingaenge"][:1])
+            anlage._speichere(daten, d)
+            self.assertEqual(erzeuger.cloud_eingaenge_nachziehen(daten, funde), 1)
+            self.assertEqual(sorted(a["name"] for a in geraeteregister.akku_paket(daten)["akkus"]), ["Keller", "Speicher X (2)"])
+        finally:
+            shutil.rmtree(daten, ignore_errors=True)
 
 
 if __name__ == "__main__":

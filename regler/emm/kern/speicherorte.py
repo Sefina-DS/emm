@@ -8,10 +8,13 @@ import fnmatch
 import json
 import os
 import re
+import time
 
 DATEN = "/mnt/emmdata/data"
 STATUS = "/run/emm/speicher.json"
-STATUS_RAM = "/run/emm/status"          # flüchtige Statusdateien; legt systemd für Regler und Lastautomatik an
+STATUS_RAM = "/run/emm/status"          # flüchtige Statusdateien der Dienste (Benutzer emm); legt tmpfiles an, dazu systemd für Regler und Lastautomatik
+STATUS_ROOT = "/run/emm/status-root"    # dasselbe für die Dienste, die als root laufen (eigener Ordner, damit emm dort nichts unterschieben kann)
+MERKEN_HOECHSTENS_S = 3600.0            # so selten kommt ein sonst unveränderter Stand zusätzlich auf die Karte
 _NAME = re.compile(r"^(?P<art>.+)_(?P<tag>\d{4}-\d{2}-\d{2})(?:_(?P<stunde>\d{2}))?\.jsonl(?P<gz>\.gz)?$")
 _status = {"stand": None, "wert": None}
 
@@ -46,6 +49,78 @@ def status_lesepfad(daten, name):
     """Die Statusdatei im Arbeitsspeicher, sonst die unter `<daten>/bericht`. Fragt nicht nach Schreibrecht: Leser dürfen nur lesen."""
     ram = os.path.join(STATUS_RAM, name)
     return ram if _standard(daten) and os.path.isfile(ram) else os.path.join(daten, "bericht", name)
+
+
+def ist_standard(daten):
+    return _standard(daten)
+
+
+def root_schreibpfad(name, sonst, ordner=None):
+    """Statusdatei eines root-Dienstes: im Arbeitsspeicher, wenn sich der Ordner dort anlegen lässt, sonst `sonst` (Karte)."""
+    ordner = ordner or STATUS_ROOT
+    try:
+        if os.name == "posix":
+            os.makedirs(ordner, mode=0o755, exist_ok=True)
+        if os.name == "posix" and os.access(ordner, os.W_OK):
+            return os.path.join(ordner, name)
+    except OSError:
+        pass
+    return sonst
+
+
+def neuere(*pfade):
+    """Von mehreren Kopien die zuletzt geschriebene vorhandene; gibt es keine, die letzte genannte."""
+    erg, stand = pfade[-1], None
+    for p in pfade:
+        try:
+            m = os.stat(p).st_mtime
+        except OSError:
+            continue
+        if stand is None or m > stand:
+            erg, stand = p, m
+    return erg
+
+
+def merken(ram, karte, inhalt, kern=None, hoechstens_s=MERKEN_HOECHSTENS_S, **json_kw):
+    """Ein Stand, der oft erneuert wird: immer in den Arbeitsspeicher, auf die Karte nur, wenn sich sein `kern` geändert hat oder die Kopie dort älter als
+    `hoechstens_s` ist. `ram` = None oder nicht beschreibbar: wie bisher immer auf die Karte. `kern(inhalt)`: was als Änderung zählt (ohne Zeitstempel)."""
+    kern = kern or (lambda d: d)
+    im_ram = False
+    if ram:
+        try:
+            _ablegen(ram, inhalt, json_kw)
+            im_ram = True
+        except OSError:
+            pass
+    if im_ram:
+        try:
+            with open(karte, encoding="utf-8") as f:
+                alt = json.load(f)
+            if kern(alt) == kern(json.loads(json.dumps(inhalt))) and time.time() - os.stat(karte).st_mtime < hoechstens_s:
+                return False
+        except (OSError, ValueError, KeyError, TypeError, AttributeError):
+            pass
+    _ablegen(karte, inhalt, json_kw)
+    return True
+
+
+def _ablegen(pfad, inhalt, json_kw):
+    os.makedirs(os.path.dirname(pfad), exist_ok=True)
+    tmp = "%s.%d.tmp" % (pfad, os.getpid())
+    with open(tmp, "w", encoding="utf-8") as f:
+        json.dump(inhalt, f, **json_kw)
+    os.replace(tmp, pfad)
+
+
+def ersetze(tmp, ziel):
+    """`os.replace` mit vorherigem Durchschreiben auf den Datenträger: für Einstellungen und Zustände, die einen Stromausfall überstehen müssen (die Karte
+    schreibt sonst nur noch alle paar Minuten). Nicht für häufig erneuerte Dateien."""
+    try:
+        with open(tmp, "rb+") as f:
+            os.fsync(f.fileno())
+    except OSError:
+        pass
+    os.replace(tmp, ziel)
 
 
 def poll_ordner(daten):

@@ -7,6 +7,8 @@ import json
 import os
 import threading
 
+from emm.kern import speicherorte
+
 UNTERORDNER = "zugaenge"
 DATEI = "geraetezugaenge.json"
 _lock = threading.Lock()
@@ -36,7 +38,7 @@ def _speichere(d, pfad):
     fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
     with os.fdopen(fd, "w", encoding="utf-8") as f:
         json.dump(d, f, ensure_ascii=False, indent=1)
-    os.replace(tmp, pfad)
+    speicherorte.ersetze(tmp, pfad)
 
 
 def _text(wert, name, mx):

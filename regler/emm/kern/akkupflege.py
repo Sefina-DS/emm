@@ -21,6 +21,7 @@ Einstellungen `konfig/akkupflege.json` (schreibt die Oberfläche): {"aktiv": fal
 Ladung steht dort **vor** dem Umschalten, damit sie nach einem Neustart weiterläuft oder zurückgestellt wird."""
 import json
 import os
+from emm.kern import speicherorte
 from emm.kern import archivdb
 
 TAG_S = 86400.0
@@ -58,7 +59,7 @@ def _schreiben(pfad, d):
     os.makedirs(os.path.dirname(pfad), exist_ok=True)
     with open(pfad + ".tmp", "w", encoding="utf-8") as f:
         json.dump(d, f, ensure_ascii=False)
-    os.replace(pfad + ".tmp", pfad)
+    speicherorte.ersetze(pfad + ".tmp", pfad)
 
 
 def einstellungen(daten):

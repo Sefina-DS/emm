@@ -21,6 +21,7 @@ for kandidat in (os.path.join(HIER, "..", "regler"), "/opt/emm"):
         sys.path.insert(0, kandidat)
         break
 from emm.kern import adapter as ad, anlage, verbindungen as v         # noqa: E402
+from emm.kern import speicherorte                                     # noqa: E402
 
 TAKT_S = 30
 SCHALTER = "/etc/emm/verbindungen.json"
@@ -92,7 +93,7 @@ class Verbindungen:
         with open(tmp, "w", encoding="utf-8", newline="\n") as f:
             f.write(text)
         os.chmod(tmp, 0o644)
-        os.replace(tmp, pfad)
+        speicherorte.ersetze(tmp, pfad)
 
     # --- Abgleich -------------------------------------------------------------------------------------------------------------------
     def plan(self):
@@ -137,7 +138,7 @@ class Verbindungen:
             tmp = self.schalter + ".tmp"
             with open(tmp, "w", encoding="utf-8") as f:
                 json.dump(d, f)
-            os.replace(tmp, self.schalter)
+            speicherorte.ersetze(tmp, self.schalter)
             self.log("Umstieg: Schreibfreigabe der bisherigen Konfiguration übernommen für Adapter %s" % ", ".join(frei))
         ziel = os.path.join(self.ordner, "umgestiegen")
         os.makedirs(ziel, exist_ok=True)

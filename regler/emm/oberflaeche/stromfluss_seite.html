@@ -70,6 +70,7 @@ button:hover{border-color:#3a4a5e}
 .n.klick .c{position:relative}
 .n.klick:hover .c,.n.klick:focus-visible .c{border-color:#fff}
 .n.klick:focus-visible{outline:none}
+.n[hidden]{display:none}
 .warn{position:absolute;top:-6px;right:-6px;width:30px;height:30px;border-radius:50%;background:var(--warn);color:#fff;font-weight:800;font-size:19px;line-height:30px;text-align:center;box-shadow:0 0 14px rgba(240,96,96,.7);display:none}
 .n.hatproblem .warn{display:block}
 .pflege{position:absolute;top:-6px;left:-6px;width:30px;height:30px;border-radius:50%;background:var(--karte);border:2px solid var(--pv);color:var(--pv);display:flex;align-items:center;justify-content:center}
@@ -227,7 +228,17 @@ function bewegen(t) {
 
 function farbe(id, c, g) { const e = $(id); e.style.setProperty('--c', c); if (g) e.style.setProperty('--g', g); }
 
+// Knoten, die es in dieser Anlage nicht gibt, samt Leitung und Punkten weglassen
+const KNOTEN = {solar: ['nS', 's'], akku: ['nA', 'a'], lasten: ['nL', 'l']};
+function ausblenden(v) {
+  if (!v) return;
+  for (const name in KNOTEN) {
+    const [id, k] = KNOTEN[name], weg = v[name] === false;
+    $(id).hidden = weg; flusse[k].pfad.style.display = weg ? 'none' : ''; flusse[k].weg = weg;
+  }
+}
 function anzeigen(d) {
+  ausblenden(d.vorhanden);
   const f = d.fluss;
   if (!f) { $('status-punkt').className = 'punkt fehler'; $('status-text').textContent = 'keine Daten'; return; }
   const pv = f.pv || 0, haus = f.haus || 0, netz = f.netz || 0, akku = f.akku || 0, last = f.lasten || 0;
@@ -246,8 +257,8 @@ function anzeigen(d) {
   flusse.a.r = akku >= 0 ? 1 : -1;
   const neu = {s: pv, k: Math.abs(netz), a: Math.abs(akku), l: last};
   for (const k in neu) {                             // Punkte nur neu bauen, wenn sich Anzahl, Farbe oder Richtung ändern
-    flusse[k].w = neu[k];
-    const sig = punktzahl(neu[k]) + flusse[k].farbe + flusse[k].r;
+    flusse[k].w = flusse[k].weg ? 0 : neu[k];
+    const sig = punktzahl(flusse[k].w) + flusse[k].farbe + flusse[k].r;
     if (flusse[k].sig !== sig) { flusse[k].sig = sig; umbauen(k); }
   }
   $('status-punkt').className = 'punkt ok';
@@ -283,8 +294,14 @@ function solarFenster(probleme) {
     const stat = document.createElement('span'); stat.className = 'gs ' + (probleme[e.art] ? 'bad' : 'ok');
     stat.textContent = probleme[e.art] ? '⚠ ' + probleme[e.art] : '✓ in Ordnung';
     links.appendChild(name); links.appendChild(stat);
+    const grenze = e.limit_w != null && !probleme[e.art] ? e.limit_w : null;   // nur Wechselrichter an einer DTU
+    if (grenze != null) {
+      stat.textContent += (e.limit_prozent >= 98 ? ' · Limit offen' : e.leistung_w != null && e.leistung_w >= 0.85 * grenze ? ' · am Limit' : ' · unter dem Limit');
+      const ein = (e.eingaenge_w || []).filter(x => x != null);
+      if (ein.length > 1) { const u = document.createElement('span'); u.className = 'gs'; u.textContent = 'Eingänge ' + ein.map(x => Math.round(x)).join(' · ') + ' W'; links.appendChild(u); }
+    }
     const rechts = document.createElement('div'); rechts.className = 'gw';
-    const b = document.createElement('b'); b.textContent = e.leistung_w == null ? '–' : fmt(e.leistung_w);
+    const b = document.createElement('b'); b.textContent = e.leistung_w == null ? '–' : grenze != null ? Math.round(e.leistung_w) + ' / ' + Math.round(grenze) + ' W' : fmt(e.leistung_w);
     const sm = document.createElement('small'); sm.textContent = 'heute ' + (s[e.art] == null ? '–' : kwh(s[e.art]) + ' kWh');
     rechts.appendChild(b); rechts.appendChild(sm);
     z.appendChild(links); z.appendChild(rechts); l.appendChild(z);
@@ -518,10 +535,11 @@ async function tag() {
   } catch (e) {}
 }
 // ---------------------------------------------------------------- Statistik
-const FARBE = {prod: '#f5b83d', haus: '#5b9bff', ein: '#a78bfa', bez: '#f06060', akku: '#34d17a', last: '#ff8a5c', pv: '#f5b83d', netz: '#a78bfa'};
+const FARBE = {soc: '#e879f9', prod: '#f5b83d', haus: '#5b9bff', ein: '#a78bfa', bez: '#f06060', akku: '#34d17a', last: '#ff8a5c', pv: '#f5b83d', netz: '#a78bfa'};
 const BALKEN = [['prod', 'Produktion'], ['haus', 'Verbrauch'], ['ein', 'Einspeisung'], ['bez', 'Netzbezug']];
-const LINIEN = [['pv', 'Solar'], ['haus', 'Haus'], ['netz', 'Netz (Einspeisung +)'], ['akku', 'Akku (Laden +)'], ['last', 'Lasten']];
-const st = {modus: 'tag', ref: null, heute: null, tage: {}, rechnet: null, an: {prod: 1, haus: 1, ein: 1, bez: 1, pv: 1, haus_l: 1, netz: 1, akku: 1, last: 0}};
+const LINIEN = [['pv', 'Solar'], ['haus', 'Haus'], ['netz', 'Netz (Einspeisung +)'], ['akku', 'Akku (Laden +)'], ['last', 'Lasten'], ['soc', 'Akku SoC (%)']];
+const st = {modus: 'tag', ref: null, heute: null, tage: {}, rechnet: null, an: {prod: 1, haus: 1, ein: 1, bez: 1, pv: 1, haus_l: 1, netz: 1, akku: 1, last: 1, soc: 1}};
+try { Object.assign(st.an, JSON.parse(localStorage.getItem('emm-statistik') || '{}')); } catch (e) {}     // die Auswahl bleibt je Browser erhalten
 const NS = 'http://www.w3.org/2000/svg';
 const MONATE = ['Januar', 'Februar', 'März', 'April', 'Mai', 'Juni', 'Juli', 'August', 'September', 'Oktober', 'November', 'Dezember'];
 const WT = ['So', 'Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa'];
@@ -571,7 +589,7 @@ function chips(liste, an) {
     const b = document.createElement('button');
     b.className = st.an[an(k)] ? 'an' : '';
     b.innerHTML = '<i style="background:' + FARBE[k] + '"></i>' + name;
-    b.onclick = () => { st.an[an(k)] = st.an[an(k)] ? 0 : 1; zeichnen(); };
+    b.onclick = () => { st.an[an(k)] = st.an[an(k)] ? 0 : 1; try { localStorage.setItem('emm-statistik', JSON.stringify(st.an)); } catch (e) {} zeichnen(); };
     c.appendChild(b);
   });
 }
@@ -608,13 +626,16 @@ function balken(z) {
 }
 
 function linien(kurve) {
-  chips(LINIEN, k => k === 'haus' ? 'haus_l' : k);
+  const vh = (solar.jetzt || {}).vorhanden || {};                       // was es nicht gibt, steht auch nicht zur Wahl
+  const linienListe = LINIEN.filter(([k]) => !(k === 'last' && vh.lasten === false) && !((k === 'akku' || k === 'soc') && vh.akku === false));
+  chips(linienListe, k => k === 'haus' ? 'haus_l' : k);
   const svg = $('diag'); svg.innerHTML = '';
   const sp = kurve.spalten || [], rows = kurve.daten || [];
   if (!rows.length) { svg.appendChild(el('text', {x: 400, y: 150, 'text-anchor': 'middle'}, kurve.fehler || (kurve.laedt ? 'Daten werden geladen …' : 'keine Daten'))); return null; }
   const idx = n => sp.indexOf(n), t0 = new Date(st.ref + 'T00:00:00').getTime() / 1000;
-  const L = 46, R = 790, T = 14, B = 266;
-  const akt = LINIEN.filter(([k]) => st.an[k === 'haus' ? 'haus_l' : k]);
+  const mitSoc = !!st.an.soc && idx('soc') >= 0 && vh.akku !== false && rows.some(r => r[idx('soc')] != null);
+  const L = 46, R = mitSoc ? 758 : 790, T = 14, B = 266;
+  const akt = linienListe.filter(([k]) => k !== 'soc' && st.an[k === 'haus' ? 'haus_l' : k]);          // der Ladestand hat rechts seine eigene Achse
   let lo = 0, hi = 0;
   akt.forEach(([k]) => rows.forEach(r => { const v = r[idx(k === 'last' ? 'lasten' : k)] || 0; lo = Math.min(lo, v); hi = Math.max(hi, v); }));
   const kw = Math.max(hi, -lo) >= 1000, f = kw ? 1000 : 1, top = nett(Math.max(hi / f, 0.1)), bot = lo < 0 ? -nett(-lo / f) : 0;
@@ -626,6 +647,14 @@ function linien(kurve) {
     svg.appendChild(el('text', {x: L - 6, y: y + 4, 'text-anchor': 'end'}, zahl(v, top < 5 ? 1 : 0)));
   }
   svg.appendChild(el('text', {x: 4, y: 12}, kw ? 'kW' : 'W'));
+  if (mitSoc) {
+    const Ys = v => B - (B - T) * v / 100, c = idx('soc');
+    [0, 25, 50, 75, 100].forEach(v => svg.appendChild(el('text', {x: R + 6, y: Ys(v) + 4, fill: FARBE.soc}, v + ' %')));
+    let teil = [];
+    const strich = () => { if (teil.length > 1) svg.appendChild(el('polyline', {points: teil.join(' '), fill: 'none', stroke: FARBE.soc, 'stroke-width': 2, 'stroke-dasharray': '6 3', 'stroke-linejoin': 'round'})); teil = []; };
+    rows.forEach(r => { if (r[c] == null) strich(); else teil.push((L + (R - L) * (r[0] - t0) / 86400).toFixed(1) + ',' + Ys(r[c]).toFixed(1)); });      // ohne Wert: Lücke statt 0 %
+    strich();
+  }
   for (let h = 0; h <= 24; h += 3) svg.appendChild(el('text', {x: L + (R - L) * h / 24, y: B + 16, 'text-anchor': h === 24 ? 'end' : 'middle'}, h + ' Uhr'));
   akt.forEach(([k]) => {
     const c = idx(k === 'last' ? 'lasten' : k);

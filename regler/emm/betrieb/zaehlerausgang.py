@@ -6,7 +6,7 @@ import os
 import threading
 import time
 
-from emm.kern import netzleistung
+from emm.kern import netzleistung, speicherorte
 
 VERMERK_ALLE_S = 10.0
 
@@ -15,7 +15,7 @@ def _vermerke(daten, ip, t, stand, schloss):
     with schloss:
         if t - stand.get(ip, 0) < VERMERK_ALLE_S:
             return
-        pfad = os.path.join(daten, "bericht", "netzabruf.json")
+        pfad = speicherorte.status_schreibpfad(daten, "netzabruf.json")
         try:
             with open(pfad, encoding="utf-8") as f:
                 stand.update({k: v for k, v in json.load(f).items() if k != ip})

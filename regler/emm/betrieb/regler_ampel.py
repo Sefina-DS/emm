@@ -13,7 +13,7 @@ import tomllib
 from emm.betrieb import folger_erzeuger
 from emm.betrieb import kommunikator as komm
 from emm.betrieb import regler_dienst
-from emm.kern import anlage, konfig, verbindungen
+from emm.kern import anlage, konfig, netzleistung, verbindungen
 
 KOMM_ORDNER = verbindungen.KOMM_ORDNER
 LAUF_BASIS = "/run/emm/kommunikator"
@@ -184,6 +184,8 @@ def wechselrichter(daten):
         z = {"geraet": name, "anzeige": w.get("name") or w.get("art") or "Gerät"}
         if w.get("schluessel") in erzeuger:
             z.update(geraet=w["schluessel"], erzeuger=True)
+        if w.get("ip") and netzleistung.weg(daten, w["ip"]) == "gateway":
+            z["gateway"] = w["ip"]
         erg.append(z)
     return erg
 
@@ -194,7 +196,7 @@ def zeilen(daten, cfg=None, jetzt=time.time, bereit_fn=None, schutz_fn=None):
     bekannt = {g.name: g for g in cfg.geraete}
     e = regler_dienst.lade(daten)
     st = regler_dienst.status_lesen(daten, jetzt())
-    geraete = wechselrichter(daten)
+    geraete = [g for g in wechselrichter(daten) if not g.get("gateway")]          # die stehen als ein Eintrag des Gateways in der Tabelle
     zusatz = {g["geraet"] for g in geraete if g.get("erzeuger")}
     stand = {g["geraet"]: bereit_fn(g["geraet"]) for g in geraete if g["geraet"] in bekannt or g["geraet"] in zusatz}
     wahl = e.get("geraete")
@@ -208,6 +210,9 @@ def zeilen(daten, cfg=None, jetzt=time.time, bereit_fn=None, schutz_fn=None):
         waehlbar = n in bekannt or n in zusatz
         z = {"geraet": n, "anzeige": g["anzeige"], "waehlbar": waehlbar, "gewaehlt": waehlbar and n in wahl}
         z["ampel"], z["text"] = _ampel(z, stand.get(n), e["an"], st, fuehrt, frisch)
+        z["haupt"] = n in bekannt and konfig.kann_auswahl_fuehren(bekannt[n])          # regelt selbst gegen das Netz, wird nicht angehakt
+        if n in zusatz and not z["gewaehlt"] and stand.get(n) and not stand[n][0]:       # nicht anhakbar: der Grund steht dabei
+            z["waehlbar"], z["text"] = False, stand[n][1]
         z["schutz"] = (schutz_fn or (lambda x: schutz_stand(daten, x)))(n) if n in bekannt else {"art": None, "an": None}
         v = _verbindung(n) if n in bekannt else None
         if v and v[3] and _schutz_gemerkt(daten, n):            # vom Kabel auf den Stick gewechselt, der Schutz am Gerät steht noch

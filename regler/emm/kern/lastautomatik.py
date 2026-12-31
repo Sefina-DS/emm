@@ -67,17 +67,18 @@ def _pfad_tag(daten):
     return os.path.join(daten, "bericht", TAGES_DATEI)
 
 
+def _tag_ram(daten):
+    return os.path.join(speicherorte.STATUS_RAM, TAGES_DATEI) if speicherorte.ist_standard(daten) and os.path.isdir(speicherorte.STATUS_RAM) else None
+
+
 def tageszaehler_speichern(daten, z, t):
     """Schreibt ist_kwh, soll_kwh, Tag und Hausverbrauch-Glättung (atomar), höchstens alle `TAGES_SPEICHERN_ALLE_S` Sekunden. Fehler werden verschluckt."""
     if z.get("tag") is None or t - z.get("gesp_t", 0.0) < TAGES_SPEICHERN_ALLE_S:
         return
     z["gesp_t"] = t
     try:
-        os.makedirs(os.path.join(daten, "bericht"), exist_ok=True)
-        pfad = _pfad_tag(daten)
-        with open(pfad + ".tmp", "w", encoding="utf-8") as f:
-            json.dump({"tag": z["tag"], "ist_kwh": z["ist_kwh"], "soll_kwh": z["soll_kwh"], "haus_ema": z.get("haus_ema"), "stand": t}, f)
-        os.replace(pfad + ".tmp", pfad)
+        speicherorte.merken(_tag_ram(daten), _pfad_tag(daten), {"tag": z["tag"], "ist_kwh": z["ist_kwh"], "soll_kwh": z["soll_kwh"], "haus_ema": z.get("haus_ema"), "stand": t},
+                            kern=lambda d: d["tag"])          # auf die Karte: neuer Tag, sonst stündlich
     except OSError:
         pass
 
@@ -86,7 +87,8 @@ def tageszaehler_laden(daten, z, t=None):
     """Übernimmt die gespeicherten Tageszähler in `z`, aber nur, wenn sie von HEUTE (Ortszeit) sind. Gibt True zurück, wenn etwas übernommen wurde."""
     t = t if t is not None else time.time()
     try:
-        with open(_pfad_tag(daten), "r", encoding="utf-8") as f:
+        ram = _tag_ram(daten)
+        with open(speicherorte.neuere(ram, _pfad_tag(daten)) if ram else _pfad_tag(daten), "r", encoding="utf-8") as f:
             d = json.load(f)
         heute = datetime.datetime.fromtimestamp(t, sonne.ORTSZEIT).date().isoformat()
         if d.get("tag") != heute:

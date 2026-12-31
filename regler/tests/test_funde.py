@@ -283,13 +283,13 @@ class FundeGui(unittest.TestCase):
     def test_seite_hat_filter_gruppen_und_zeigt_in_der_karte_nur_eingerichtete(self):
         with urllib.request.urlopen(self.basis + "/einstellungen", timeout=5) as r:
             seite = r.read().decode("utf-8")
-        for text in ('id="h-filter"', "Nicht einrichtbar oder Typ unbekannt", "Alle \" + nein.length + \" ausblenden", "Als gesehen markieren", "/api/geraete/fund_status", "noch nicht eingerichtet: unter", "Gleiches Gerät, mehrere Wege"):
+        for text in ('id="h-filter"', "Nicht einrichtbar oder unbekannt", "Schon eingebunden", "/api/geraete/einbinden", "/api/geraete/fund_status", "nicht eingebunden", "Gleiches Gerät, mehrere Wege"):
             self.assertIn(text, seite)
 
     def test_seite_kennt_entfernen_und_fundangaben(self):
         with urllib.request.urlopen(self.basis + "/einstellungen", timeout=5) as r:
             seite = r.read().decode("utf-8")
-        for text in ("/api/geraete/entfernen", "nicht eingerichtet", "nicht erkannt", "gefunden: "):
+        for text in ("/api/geraete/entfernen", "nicht eingebunden", "ignoriert", "/api/geraete/dtu_werte"):
             self.assertIn(text, seite)
 
 

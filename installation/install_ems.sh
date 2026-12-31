@@ -99,7 +99,7 @@ fi
 echo "== Journal und WLAN-Region"
 mkdir -p "$W/etc/systemd/journald.conf.d"
 [ -f "$W/etc/systemd/journald.conf.d/emm.conf" ] || {
-  printf '%s\n' '# EMM: Journal begrenzen (bleibt über Neustarts erhalten, höchstens 1 GB, drei Monate).' '[Journal]' 'Storage=persistent' 'SystemMaxUse=1G' 'SystemMaxFileSize=64M' 'MaxRetentionSec=3month' > "$W/etc/systemd/journald.conf.d/emm.conf"
+  printf '%s\n' '# EMM: Journal im Arbeitsspeicher (schont die SD-Karte); Warnungen und Fehler gehen stündlich auf den USB-Stick.' '[Journal]' 'Storage=volatile' 'RuntimeMaxUse=32M' > "$W/etc/systemd/journald.conf.d/emm.conf"
   nur_system systemctl restart systemd-journald >/dev/null 2>&1 || true
 }
 if [ -n "$WLAN_REGION" ]; then

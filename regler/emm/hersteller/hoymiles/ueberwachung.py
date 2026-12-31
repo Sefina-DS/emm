@@ -7,7 +7,7 @@ import os
 
 from emm.hersteller.hoymiles import abschaltung, schreibweg
 from emm.hersteller.hoymiles.schreibweg import OpenDtuFehler
-from emm.kern import einspeisung
+from emm.kern import einspeisung, speicherorte
 
 TAKT_S = 30.0
 ABRUF_MAX_S = 60.0              # die DTU fragt alle 2 s; eine Minute ohne Abruf ist eine Störung
@@ -78,7 +78,7 @@ def pruefen(daten, ip, f, namen, zugang, t, netz=abschaltung.netz_bezug, anfrage
                 melde("%s nimmt die Grenze der DTU nicht an." % name)
     except (OpenDtuFehler, AttributeError, TypeError, IndexError):
         melde("Die DTU antwortet nicht oder lehnt die Anmeldung ab. Strom, WLAN und Passwort der DTU prüfen.")
-    abruf = _lies(daten, "bericht", "netzabruf.json").get(ip, 0)
+    abruf = _lies(daten, *os.path.split(speicherorte.status_lesepfad(daten, "netzabruf.json"))).get(ip, 0)
     if t - max(abruf, f.get("t", 0)) > ABRUF_MAX_S:
         melde("Die DTU holt den Zählerwert nicht ab, sie drosselt auf den Ersatzwert. Prüfen, ob EMM noch unter derselben Adresse erreichbar ist (%s)." % f["url"])
     bezug = netz(daten, t)
@@ -105,4 +105,4 @@ def schritt(k):
         zugang = schreibweg._zugang(k.daten, ip)
         if namen and zugang is not None:                       # Freigabe entzogen oder DTU entfernt: nichts zu überwachen
             meldungen += pruefen(k.daten, ip, f, namen, zugang, t)
-    _speichere(k.daten, "bericht", "meldungen_dtu.json", {"t": t, "meldungen": meldungen})
+    _speichere(k.daten, *os.path.split(speicherorte.status_schreibpfad(k.daten, "meldungen_dtu.json")), {"t": t, "meldungen": meldungen})

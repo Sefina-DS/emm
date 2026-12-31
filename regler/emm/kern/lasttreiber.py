@@ -79,7 +79,7 @@ def konfig_speichern(daten, aktiv, freigegeben, timer_s=None, retrigger_s=None):
     tmp = pfad + ".tmp"
     with open(tmp, "w", encoding="utf-8") as f:
         json.dump(d, f, ensure_ascii=False, indent=1)
-    os.replace(tmp, pfad)
+    speicherorte.ersetze(tmp, pfad)
 
 
 def _zustand_pfad(daten):
@@ -105,7 +105,7 @@ def _zustand_schreiben(daten, zt):
     tmp = pfad + ".tmp"
     with open(tmp, "w", encoding="utf-8") as f:
         json.dump({"eigen": zt["eigen"], "stand": time.time()}, f, ensure_ascii=False)
-    os.replace(tmp, pfad)
+    speicherorte.ersetze(tmp, pfad)
 
 
 def anwenden(daten, wunsch, live, zt, t, cfg=None, schalten=None):

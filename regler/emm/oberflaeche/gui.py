@@ -148,12 +148,19 @@ def _netzbetreiber_antwort(daten):
             return None
 
     k = lies("konfig", "eebus.json")
-    s = lies("bericht", netzgrenze.QUELLEN["eebus"])
+    s = lies(*os.path.split(speicherorte.status_lesepfad(daten, netzgrenze.QUELLEN["eebus"])))
     st = lastautomatik.status_lesen(daten)
     rechnung = None if st is None or st.get("veraltet") else (st.get("entscheidung") or {}).get("netzgrenze")
     fest, fehlt = einspeisung.fest_grenze_w(daten)
-    lpp = lies("bericht", einspeisung.STATUS)
-    einsp = dict(einspeisung.lesen(daten), erzeuger=einspeisung.erzeuger(daten), grenze_w=fest, fehlt=fehlt, box_w=einspeisung.box_grenze_w(daten, t), zustand=(lpp or {}).get("zustand"))
+    lpp = lies(*os.path.split(speicherorte.status_lesepfad(daten, einspeisung.STATUS)))
+    anl = {w["schluessel"]: w for w in anlage.lade(daten)["wechselrichter"]}
+    erz = einspeisung.erzeuger(daten)
+    for e in erz:                                                  # hinter einer selbst regelnden DTU: eine gemeinsame Zeile
+        w = anl.get(e["schluessel"]) or {}
+        if w.get("art") == "opendtu" and w.get("ip") and netzleistung.weg(daten, w["ip"]) == "gateway":
+            e["gateway"] = w["ip"]
+    gilt = einspeisung.fuer_fremdregler_w(daten, t)
+    einsp = dict(einspeisung.lesen(daten), erzeuger=erz, gilt_w=None if gilt >= einspeisung.KEINE_GRENZE_W else gilt, grenze_w=fest, fehlt=fehlt, box_w=einspeisung.box_grenze_w(daten, t), zustand=(lpp or {}).get("zustand"))
     return {"probe": netzprobe.stand(daten, t), "automatik_laeuft": st is not None and not st.get("veraltet"), "schalten": netzschalten.eingeschaltet(daten), "ausgeschaltet": [m.get("name") for m in netzschalten.gemerkt(daten).values()], "einspeisung": einsp, "jetzt": t, "mindest": netzgrenze.mindestleistung(geraete), "grenze_w": grenze, "quellen": quellen, "geraete": geraete, "fehler": fehler, "rechnung": rechnung,
             "eebus": {"eingerichtet": k is not None, "an": bool(k and k.get("an") is True), "failsafe_w": (s or k or {}).get("failsafe_w"),
                       "ski_steuerbox": (k or {}).get("ski_steuerbox"), "gekoppelt": eebus_konfig.kopplung(daten), "zustand": (s or {}).get("zustand"), "stand": (s or {}).get("stand"), "lebt": eebus_konfig.dienst_lebt(daten, t)},
@@ -448,19 +455,26 @@ def _dienst_aktiv(name, max_alter=15.0):
     return erg
 
 
-def dienste_abgleich(daten, aktiv_fn=None):
+def dienste_abgleich(daten, aktiv_fn=None, frisch_s=0):
     """Soll und Ist der Abfrager-Dienste je Gerät der Anlage und Hinweise bei Abweichungen:
-    {"geraete": {schluessel: {"weg", "weg_text", "soll", "aktiv"}}, "hinweise": [Text]}. Es wird nichts gestartet oder gestoppt."""
+    {"geraete": {schluessel: {"weg", "weg_text", "soll", "aktiv"}}, "hinweise": [Text]}. Es wird nichts gestartet oder gestoppt.
+    Ist die Anlage jünger als `frisch_s` geändert, gilt ein noch nicht laufender Kommunikator als „startet“: Der Aktualisierungsdienst schaltet ihn erst ein paar Sekunden nach dem Einbinden ein."""
     aktiv_fn = aktiv_fn or _dienst_aktiv
     try:
         wrs = anlage.lade(daten)["wechselrichter"]
     except Exception:
         wrs = []
+    try:
+        frisch = frisch_s > 0 and time.time() - os.path.getmtime(os.path.join(daten, "konfig", "anlage.json")) < frisch_s
+    except OSError:
+        frisch = False
     out, hinweise = {}, []
     for w in wrs:
         t = anlage.transport_von(w)
         soll = anlage.dienst_soll(w)
         akt = dienstnamen.aktiv(soll, aktiv_fn) if soll else None            # neuer oder bisheriger Name
+        if frisch and akt is False and soll.startswith("emm-kommunikator@"):
+            akt = "startet"
         out[w.get("schluessel") or w.get("name")] = {"weg": t["art"], "weg_text": anlage.WEGE[t["art"]], "soll": soll, "aktiv": akt}
         if soll and akt is False:
             hinweise.append("%s: Der Dienst %s läuft nicht." % (w.get("name"), soll))
@@ -517,6 +531,45 @@ def _zugang_pruefen(daten, schluessel):
     return opendtu.zugang_pruefen(ip, z[0], z[1])
 
 
+def _einbinden(daten, d):
+    """Bindet ein Gateway (OpenDTU, Cloud) in einem Schritt ein: Anmeldung prüfen und erst bei Erfolg speichern, dann alle noch nicht eingerichteten Geräte dahinter.
+    Geschrieben wird nur auf diesem Gerät; an die Gegenstelle geht nichts als die lesende Anmeldung."""
+    schluessel = str(d.get("schluessel") or "")
+    g = geraeteregister.lade(daten)["geraete"].get(schluessel)
+    if not (g and g.get("fund") and g.get("art") in ("http-geraet", "cloud-gateway")):
+        raise geraeteregister.RegisterFehler("Dieses Gerät lässt sich nicht in einem Schritt einbinden")
+    angemeldet = False
+    if d.get("passwort"):
+        opendtu = treiberregister.dienst("opendtu-http")
+        if g["art"] != "http-geraet" or opendtu is None:
+            raise zugaenge.ZugangFehler("Für dieses Gerät lassen sich keine Zugangsdaten hinterlegen")
+        r = opendtu.zugang_pruefen(g["fund"].get("adresse"), str(d.get("benutzer") or ""), str(d["passwort"]))
+        if r.get("anmeldung") != "ok":
+            raise zugaenge.ZugangFehler(r.get("hinweis") or "Anmeldung nicht möglich")
+        zugaenge.setzen(schluessel, d.get("benutzer"), d["passwort"], zugaenge.pfad_fuer(daten))
+        angemeldet = True
+    neu, fehler = set(), []
+    for x in geraeteregister.geraete(daten):
+        if x.get("gateway") != schluessel or not (x.get("fund") or {}).get("unterstuetzt") or x.get("fund_status") == "ausgeblendet":
+            continue
+        for f in x.get("funktionen") or []:
+            if f.get("eingerichtet"):
+                continue
+            try:
+                if geraeteregister.zustand(daten, x["schluessel"], f["funktion"]) != geraeteregister.AKTIV:       # eine Funktion kann die nächste schon mit anlegen
+                    geraeteregister.einrichten(daten, x["schluessel"], f["funktion"])
+                neu.add(x["schluessel"])
+            except (geraeteregister.RegisterFehler, anlage.AnlageFehler) as e:
+                fehler.append("%s: %s" % (x.get("name"), e))
+    if not neu and fehler:
+        raise geraeteregister.RegisterFehler(" ".join(fehler))
+    if neu:
+        meldung = "Eingebunden: %d %s." % (len(neu), "Gerät" if len(neu) == 1 else "Geräte")
+    else:
+        meldung = "Anmeldung gespeichert." if angemeldet else "Hier gibt es nichts Neues einzubinden."
+    return {"ok": True, "neu": len(neu), "meldung": " ".join([meldung] + fehler)}
+
+
 def _warte_auf_port(port, sekunden=15.0):
     ende = time.time() + sekunden
     while time.time() < ende:
@@ -564,6 +617,62 @@ def _dtu_einrichten(daten, d):
         elif bestaetigt:
             wache.vergiss_fuehrung(daten, ip, vorher)
     return r
+
+
+def _dtu_beenden(daten, ip, bestaetigt):
+    z = zugaenge.lesen("http-geraet:%s" % ip, zugaenge.pfad_fuer(daten))
+    dienst = treiberregister.dienst("opendtu-zaehler")
+    if z is None or dienst is None:
+        raise zugaenge.ZugangFehler("Zum Ändern fehlt die Anmeldung an der DTU")
+    netzleistung.weg_setzen(daten, ip, "gateway")                 # der Eintrag beim Regler bleibt stehen, auch wenn die DTU schon vorher geführt wurde
+    r = dienst.beenden(ip, z, bestaetigt)
+    wache = treiberregister.dienst("opendtu-ueberwachung")
+    if r.get("ok") and wache is not None and (bestaetigt or not r.get("vorschau")):
+        wache.vergiss_fuehrung(daten, ip, None)
+    return r
+
+
+def _dtu_weg(daten, d):
+    """Regelweg einer DTU (`ip`): "gateway" oder "einzeln". Wird sie geführt und soll einzeln geregelt werden, wird ihr Regler zuerst ausgeschaltet (Vorschau, dann `bestaetigt`)."""
+    ip, neu = str(d.get("ip") or ""), d.get("weg")
+    if neu not in ("gateway", "einzeln") or not any(w.get("ip") == ip and w.get("art") == "opendtu" for w in anlage.lade(daten)["wechselrichter"]):
+        raise anlage.AnlageFehler("Ungültige Angabe")
+    netzleistung.weg_setzen(daten, ip, "gateway")                 # erst verriegeln, dann ändern
+    if neu == "einzeln":
+        if ip in netzleistung.fuehrung(daten):
+            r = _dtu_beenden(daten, ip, d.get("bestaetigt") is True)
+            if not r.get("ok") or (r.get("vorschau") and d.get("bestaetigt") is not True):
+                return r
+        netzleistung.weg_setzen(daten, ip, "einzeln")
+    return {"ok": True, "meldung": "gespeichert"}
+
+
+def _regler_zeilen(daten):
+    """Die Tabelle des Reglers; je selbst regelnder DTU ein Eintrag mit Haken (an = EMM führt sie) oder dem Grund, warum es noch nicht geht."""
+    zeilen = regler_ampel.zeilen(daten)
+    gruppen = {}
+    for w in anlage.lade(daten)["wechselrichter"]:
+        if w.get("art") == "opendtu" and w.get("ip") and netzleistung.weg(daten, w["ip"]) == "gateway":
+            gruppen.setdefault(w["ip"], []).append(w)
+    gefuehrt = netzleistung.fuehrung(daten)
+    for ip, wrs in sorted(gruppen.items()):
+        frei = [w for w in wrs if w.get("regelbar") is True]
+        an = ip in gefuehrt
+        if not zugaenge.gesetzt("http-geraet:%s" % ip, zugaenge.pfad_fuer(daten))["gesetzt"]:
+            grund = "Die Anmeldung an der DTU fehlt."
+        elif not frei:
+            grund = "Zuerst bei der DTU das Begrenzen erlauben."
+        elif netzleistung.wert(daten) is None:
+            grund = "EMM hat keinen Netzwert: zuerst den Netzzähler einrichten."
+        else:
+            grund = ""
+        if an:
+            ampel, text = ("gruen", "Die DTU regelt, EMM gibt ihr den Netzwert (unabhängig vom Schalter unten).") if not grund else ("rot", grund)
+        else:
+            ampel, text = "grau", grund or "Wird nicht geregelt."
+        zeilen.append({"geraet": "gateway:%s" % ip, "anzeige": "OpenDTU · %s (%d Wechselrichter)" % (ip, len(wrs)), "gateway": ip, "schluessel": wrs[0]["schluessel"],
+                       "waehlbar": an or not grund, "gewaehlt": an, "ampel": ampel, "text": text, "haupt": False, "schutz": {"art": None, "an": None}})
+    return zeilen
 
 
 _dtu_updates = {}                    # IP -> {"laeuft", "schritt", "ergebnis"}
@@ -701,7 +810,55 @@ def _erzeuger_liste(daten, m, p, online, alter_g, ub, arten, je_name=None):
             fehler = False
         out.append({"art": art, "name": e.get("name") or art.upper(), "rollen": list(modell.rollen_von(art, e)), "in_summen": modell.in_summen(e), "ok": ok, "leistung_w": leistung,
                     "fehler": fehler, "alter_s": None if alter_g.get(art) is None else round(alter_g[art]), "unterbrechungen": len(ub.get(art, []))})
+    grenzen = _dtu_grenzen(daten)
+    for x in out:
+        x.update(grenzen.get(x["name"], {}))
     return out
+
+
+def _dtu_werte(daten, t=None, max_alter=120.0):
+    """{Name: Werte} jedes Wechselrichters an einer OpenDTU und jedes Speichers aus der Cloud, aus der letzten Zeile von heute (AC, je Eingang, Tagesertrag, Temperatur, Grenze; bei Speichern
+    die PV-Leistung und je Eingang). Es wird nichts an den Geräten abgefragt; ohne frische Zeile fehlt der Name."""
+    t = time.time() if t is None else t
+    felder = ("w", "v", "wh", "heute_wh", "temp_c", "erreichbar", "limit_w", "limit_prozent", "eingaenge", "fehler",
+              "ac_a", "hz", "leistungsfaktor", "blind_var", "dc_w", "wirkungsgrad", "liefert", "dtu_alter_s", "funk")
+    erg = {}
+    for quelle in ("opendtu", "anker"):
+        try:
+            with open(speicherorte.datei(daten, quelle, _tag()), "rb") as f:
+                f.seek(0, os.SEEK_END)
+                f.seek(max(0, f.tell() - 16000))
+                d = json.loads(f.read().splitlines()[-1])
+            if not -5 <= t - d["ts"] <= max_alter:
+                continue
+            erg.update({e["name"]: dict({k: e.get(k) for k in felder}, alter_s=max(0, round(t - d["ts"]))) for e in d["erzeuger"] if e.get("name")})
+        except (OSError, ValueError, KeyError, TypeError, IndexError, AttributeError):
+            continue
+    return erg
+
+
+def _dtu_grenzen(daten, t=None, max_alter=120.0):
+    """{Name: {"limit_w", "limit_prozent", "eingaenge_w"}} der Wechselrichter an einer OpenDTU aus der letzten Zeile von heute; ohne frische Zeile oder ohne Grenze fehlt der Name."""
+    t = time.time() if t is None else t
+    try:
+        with open(speicherorte.datei(daten, "opendtu", _tag()), "rb") as f:
+            f.seek(0, os.SEEK_END)
+            f.seek(max(0, f.tell() - 16000))
+            d = json.loads(f.read().splitlines()[-1])
+        if not -5 <= t - d["ts"] <= max_alter:
+            return {}
+        return {e["name"]: {"limit_w": e["limit_w"], "limit_prozent": e.get("limit_prozent"), "eingaenge_w": [x.get("w") for x in e.get("eingaenge") or []]}
+                for e in d["erzeuger"] if e.get("limit_w") is not None}
+    except (OSError, ValueError, KeyError, TypeError, IndexError, AttributeError):
+        return {}
+
+
+def vorhanden(daten, akkus_gx=()):
+    """Was die Anlage überhaupt hat; die Übersicht lässt die übrigen Knoten weg. Zählt die Einrichtung, nicht ob gerade Werte kommen."""
+    erz = anlage.lade(daten).get("wechselrichter", [])
+    rollen = [modell.rollen_von(w.get("art"), w) for w in erz]
+    akku = bool(akkus_gx) or any("speicher" in r for r in rollen) or any((x.get("akku") or {}).get("zustand") == "aktiv" for x in geraeteregister.lade(daten)["geraete"].values())
+    return {"solar": any("erzeuger" in r for r in rollen), "akku": akku, "lasten": bool(lasten.lade(daten)["lasten"])}
 
 
 def jetzt(daten):
@@ -709,7 +866,7 @@ def jetzt(daten):
     _SCHWELLE_ZAEHLER = treiberregister.online_schwelle(ROLLE_NETZZAEHLER, 30.0)
     v = _lade(daten, 5.0)
     if not v.hybrid:
-        return {"fehler": "keine Messwerte heute"}
+        return {"fehler": "keine Messwerte heute", "vorhanden": vorhanden(daten)}
     t, m = _letzte_gueltige(v.hybrid)
     alter = time.time() - (v.hybrid_letzte if v.hybrid_letzte and v.hybrid_letzte > t else t)      # Antwort der noch offenen Runde zählt mit
     arten = w.ac_arten(daten)                                      # übrige Wechselrichter der Anlage (heute PRO und MIC)
@@ -741,7 +898,7 @@ def jetzt(daten):
     h_aus = not online["hybrid"]
     ohne_hybrid = bool(getattr(m, "ohne_hybrid", False))             # Zeitachse nur aus den Zählerwerten: die Anlage hat keinen Hybrid, also auch keine Anzeige dafür
     return {
-        "zeit": time.time(), "fluss": p, "alter_hybrid_s": round(alter), "netzquelle": netzquelle, "akku": dict(_cloud_entladegrenze(daten, _akku_gx_info(_akku_info(daten, m, h_aus), akkus_gx)), einzeln=einzeln, **({"kapazitaet_kwh": gesamt_kwh} if gesamt_kwh else {}), ladegrenzen=_ladegrenzen(daten, akkus_gx), hinweise=akkuwerte.hinweise(daten), details=akkuwerte.details(daten), pflege=akkupflege.zeichen(daten, time.time())),
+        "zeit": time.time(), "vorhanden": vorhanden(daten, akkus_gx), "fluss": p, "alter_hybrid_s": round(alter), "netzquelle": netzquelle, "akku": dict(_cloud_entladegrenze(daten, _akku_gx_info(_akku_info(daten, m, h_aus), akkus_gx)), einzeln=einzeln, **({"kapazitaet_kwh": gesamt_kwh} if gesamt_kwh else {}), ladegrenzen=_ladegrenzen(daten, akkus_gx), hinweise=akkuwerte.hinweise(daten), details=akkuwerte.details(daten), pflege=akkupflege.zeichen(daten, time.time())),
         "geraete": {
             **({} if ohne_hybrid else {"hybrid": {"ok": online["hybrid"], "runmode": None if h_aus else m.runmode, "fehler": None if h_aus else m.fehler, "leistung_w": p["hybrid"],
                                                   "soc": p["soc"], "pv_w": None if h_aus else round(m.pv_w), "akku_w": p["akku"]}}),
@@ -816,7 +973,7 @@ def _stat_schreiben(pfad, obj):
     tmp = pfad + ".tmp"
     with open(tmp, "w", encoding="utf-8") as f:
         json.dump(obj, f, separators=(",", ":"))
-    os.replace(tmp, pfad)
+    speicherorte.ersetze(tmp, pfad)
 
 
 def _kurz_roh():
@@ -1128,7 +1285,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 self._senden(200, "application/json", json.dumps({"anlage": a_daten, "suche": anlage.suche_status(self.daten), "akkuregeln": akkupuffer.lade(self.daten), "akkupflege": akkupflege.anzeige(self.daten, time.time()),
                                                                    "zusammenfassung": anlage.zusammenfassung(self.daten), "adapter": adapter_liste, "netzzaehler": nz,
                                                                    "erzeuger_kandidaten": ek, "lasten_suche_laeuft": bool(lasten.suche_status(self.daten).get("laeuft")),
-                                                                   "modbus_suche": modbus_suche.suche_status(), "dienste": dienste_abgleich(self.daten)}))
+                                                                   "modbus_suche": modbus_suche.suche_status(), "dienste": dienste_abgleich(self.daten, frisch_s=45)}))
             elif pfad == "/api/version":
                 v = version.lese()
                 self._senden(200, "application/json", json.dumps({"version": v, "kanal": version.kanal(v)}))
@@ -1147,7 +1304,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 self._senden(200, "application/json", json.dumps({"hinweis": lasthinweis.hinweis(self.daten)}))
             elif pfad == "/api/regler":
                 self._senden(200, "application/json", json.dumps({"einstellung": regler_dienst.lade(self.daten), "status": regler_dienst.status_lesen(self.daten),
-                                                                  "geraete": regler_ampel.zeilen(self.daten), "jetzt": time.time()}))
+                                                                  "geraete": _regler_zeilen(self.daten), "jetzt": time.time()}))
             elif pfad == "/api/system":
                 self._senden(200, "application/json", json.dumps(dict(systemstatus.lesen(self.daten), speicher_status=speicher_dienst.status(), ausgabe=ausgabe_dienst.ansicht(self.daten), speicher_einstellungen=speicherbetrieb.einstellungen(self.daten), roh=speicherorte.status(), ports=ports.liste(self.daten, self.server.server_address[1], (fernzugang_dienst.status().get("status") or {}).get("wg_port")))))
             elif pfad == "/api/watchdog":
@@ -1159,6 +1316,10 @@ class Handler(http.server.BaseHTTPRequestHandler):
                                                                    "entwickler": {k: v for k, v in sicherung_konfig.entwickler_lesen().items() if k != "code"}
                                                                    if sicherung_konfig.code_daten() is not None else None,
                                                                    "zustand": sicherung_konfig.zustand_lesen(), "jetzt": time.time()}))
+            elif pfad == "/api/geraete/akku_werte":
+                self._senden(200, "application/json", json.dumps({"akkus": _akkus_gx(self.daten)}))          # auch ohne Netzzähler lesbar
+            elif pfad == "/api/geraete/dtu_werte":
+                self._senden(200, "application/json", json.dumps(_dtu_werte(self.daten)))
             elif pfad == "/api/geraete":
                 self._senden(200, "application/json", json.dumps(_geraete_antwort(self.daten)))
             elif pfad == "/api/cloud":
@@ -1224,7 +1385,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 return self._senden(200, "application/json", json.dumps({"ok": True}))
             if pfad == "/api/netzbetreiber/einspeisung":
                 try:
-                    einspeisung.speichern(self.daten, d.get("anteile"), d.get("fest_w"))
+                    einspeisung.speichern(self.daten, d.get("anteile"), d.get("fest_w"), d.get("speicher"))
                 except ValueError as e:
                     return self._senden(400, "application/json", json.dumps({"fehler": str(e)}))
                 eebus_konfig.failsafe_abgleichen(self.daten)
@@ -1457,8 +1618,10 @@ class Handler(http.server.BaseHTTPRequestHandler):
                     d.get("auf_shelly") is True, d.get("weg") or None), ok=True)))
             elif pfad == "/api/cloud/anbinden":
                 geraete = cloudkonto.anbinden(self.daten, d.get("anbieter"), d.get("email"), d.get("passwort"), d.get("land"))
-                geraeteregister.funde_eintragen(self.daten, geraeteregister.funde_cloud("anker", cloudkonto.ANBIETER["anker"], geraete))
-                self._senden(200, "application/json", json.dumps({"ok": True, "hinweis": "Angebunden: %d Geräte gefunden. Sie stehen unten unter der Cloud und werden einzeln eingerichtet." % len(geraete)}))
+                funde = geraeteregister.funde_cloud("anker", cloudkonto.ANBIETER["anker"], geraete)
+                geraeteregister.funde_eintragen(self.daten, funde)
+                erzeuger.cloud_eingaenge_nachziehen(self.daten, funde)
+                self._senden(200, "application/json", json.dumps({"ok": True, "hinweis": "Angemeldet: %d Geräte gefunden." % len(geraete)}))
             elif pfad == "/api/cloud/trennen":
                 if d.get("bestaetigt") is not True:
                     raise cloudkonto.CloudKontoFehler("Bitte zuerst bestätigen")
@@ -1490,11 +1653,17 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 self._senden(200, "application/json", json.dumps({"ok": True, "auswahl": geraetesuche.speichere_auswahl(self.daten, d.get("auswahl"))}))
             elif pfad == "/api/einstellungen/dtu_einrichten":
                 self._senden(200, "application/json", json.dumps(_dtu_einrichten(self.daten, d)))
+            elif pfad == "/api/einstellungen/dtu_beenden":
+                self._senden(200, "application/json", json.dumps(_dtu_beenden(self.daten, str(d.get("ip") or ""), d.get("bestaetigt") is True)))
+            elif pfad == "/api/einstellungen/dtu_weg":
+                self._senden(200, "application/json", json.dumps(_dtu_weg(self.daten, d)))
             elif pfad == "/api/einstellungen/dtu_abschaltung":
                 dienst = treiberregister.dienst("opendtu-abschaltung")
                 self._senden(200, "application/json", json.dumps({"text": dienst.text(self.daten, d.get("schluessel")) if dienst else ""}))
             elif pfad == "/api/einstellungen/dtu_update":
                 self._senden(200, "application/json", json.dumps(_dtu_update(self.daten, d)))
+            elif pfad == "/api/geraete/einbinden":
+                self._senden(200, "application/json", json.dumps(_einbinden(self.daten, d)))
             elif pfad == "/api/geraete/zugang":
                 self._senden(200, "application/json", json.dumps(dict(_zugang_setzen(self.daten, d), ok=True)))
             elif pfad == "/api/geraete/zugang_pruefen":
@@ -1537,7 +1706,12 @@ def _geraete_antwort(daten):
         geraeteregister.aufbauen(daten)
     except OSError:
         pass                                                     # schreibgeschützt: die Anzeige nutzt das Vorhandene
-    return {"geraete": geraeteregister.geraete(daten), "akku": geraeteregister.akku_paket(daten)}
+    liste, gefuehrt = geraeteregister.geraete(daten), netzleistung.fuehrung(daten)
+    for x in liste:
+        if x.get("art") == "http-geraet":
+            ip = str(x.get("schluessel"))[len("http-geraet:"):]
+            x.update(ip=ip, regelweg=netzleistung.weg(daten, ip), gefuehrt=ip in gefuehrt)
+    return {"geraete": liste, "akku": geraeteregister.akku_paket(daten)}
 
 
 _AN_CACHE = {"t": 0.0, "daten": None, "wert": None}

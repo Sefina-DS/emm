@@ -11,6 +11,8 @@ import json
 import os
 import re
 
+from emm.kern import speicherorte
+
 PFAD = "/etc/energy-watchdog/einstellungen.json"
 ZUSTAND = "/var/lib/energy-watchdog/zustand.json"
 
@@ -201,7 +203,7 @@ def speichern(neu, pfad=None):
     tmp = pfad + ".tmp"
     with open(tmp, "w", encoding="utf-8") as fh:
         json.dump(k, fh, ensure_ascii=False, indent=1)
-    os.replace(tmp, pfad)
+    speicherorte.ersetze(tmp, pfad)
     return k, []
 
 
@@ -212,7 +214,7 @@ def schema_json():
 
 def zustand_lesen(pfad=None):
     try:
-        with open(pfad or ZUSTAND, "r", encoding="utf-8") as fh:
+        with open(pfad or speicherorte.neuere(os.path.join(speicherorte.STATUS_ROOT, "watchdog.json"), ZUSTAND), "r", encoding="utf-8") as fh:
             return json.load(fh)
     except (OSError, ValueError):
         return None

@@ -137,9 +137,11 @@ button { cursor: pointer; }
 
   <section class="karte"><h2>Einspeisung <span class="marke">was ins Netz darf</span></h2>
     <p id="einspjetzt"></p>
-    <p class="leise">Trage je Wechselrichter ein, wie viel Prozent seiner Modulleistung er einspeisen darf (§ 9 EEG, das sagt dir dein Netzbetreiber oder Elektriker). Balkonkraftwerke zählen nicht. EMM drosselt damit noch nichts.</p>
+    <p class="leise">Trage je Wechselrichter ein, wie viel Prozent seiner Modulleistung er einspeisen darf (§ 9 EEG, das sagt dir dein Netzbetreiber oder Elektriker). Balkonkraftwerke zählen nicht. Diese Grenze nutzen der Regler und eine von EMM geführte DTU.</p>
     <div class="rollen"><table id="einsptab"></table></div>
     <p><label>Oder ein fester Wert in kW, wenn dir der Netzbetreiber einen nennt (leer = aus den Prozenten)<br><input id="einspfest" type="number" step="0.01" min="0"></label></p>
+    <p><label style="flex-direction:row;align-items:center;gap:8px"><input type="checkbox" id="einspspan"> Mehr erlauben, solange der Speicher Platz hat (nur für eine geführte DTU: die Wechselrichter bleiben offen, der Speicher nimmt den Überschuss)</label></p>
+    <p id="einspsp" hidden><label>Dann bis (Watt) <input id="einspspw" type="number" min="0" step="10" style="width:7em"></label> <label>solange ein Speicher unter (%) <input id="einspspv" type="number" min="0" max="100" step="1" style="width:5em"></label></p>
     <p><button type="button" id="einspknopf">Speichern</button> <span id="einspmeldung" class="leise"></span></p>
   </section>
   <section class="karte"><h2>Nachweis <span class="marke">letzte Änderungen</span></h2>
@@ -302,24 +304,37 @@ button { cursor: pointer; }
   function einspZeigen(e) {
     var satz = e.grenze_w === null ? (e.fehlt.length ? "Für die Berechnung fehlen die Modulangaben bei: " + e.fehlt.join(", ") + " (unter „Geräte“)." : "Noch keine Einspeisegrenze eingetragen.") : "Eingetragene Einspeisegrenze: " + kw(e.grenze_w) + ".";
     if (e.box_w !== null) satz += " Vorgabe der Steuerbox: " + kw(e.box_w) + ".";
+    if (e.gilt_w !== null && e.gilt_w !== undefined) satz += " Gerade gilt für die DTU: " + kw(e.gilt_w) + ".";
     $("einspjetzt").textContent = satz;
-    var sig = JSON.stringify([e.erzeuger, e.fest_w]);
+    var sig = JSON.stringify([e.erzeuger, e.fest_w, e.solange_speicher_platz]);
     if (sig === EINSP) return;                                   // Eingaben beim Neuladen nicht überschreiben
     EINSP = sig;
     var t = $("einsptab"); t.textContent = "";
     zeile(t, ["Wechselrichter", "Module", "darf einspeisen (%)"], "th");
-    e.erzeuger.forEach(function (x) {
-      var i = el("input"); i.type = "number"; i.min = 0; i.max = 100; i.step = 1; i.value = x.prozent === null ? 100 : x.prozent; i.setAttribute("data-s", x.schluessel); i.style.width = "6em";
-      zeile(t, [x.name, x.wp ? (x.wp / 1000).toLocaleString("de-DE") + " kWp" : "fehlt", i]);
+    var zeilen = [], gw = {};
+    e.erzeuger.forEach(function (x) {                       // hinter einer selbst regelnden DTU eine Zeile für alle
+      if (!x.gateway) { zeilen.push({ name: x.name, wp: x.wp, fehlt: !x.wp, prozent: x.prozent, s: [x.schluessel] }); return; }
+      var z = gw[x.gateway];
+      if (!z) { z = gw[x.gateway] = { name: "OpenDTU · " + x.gateway, wp: 0, fehlt: false, prozent: x.prozent, s: [] }; zeilen.push(z); }
+      z.wp += x.wp; z.fehlt = z.fehlt || !x.wp; z.s.push(x.schluessel);
     });
+    zeilen.forEach(function (x) {
+      var i = el("input"); i.type = "number"; i.min = 0; i.max = 100; i.step = 1; i.value = x.prozent === null ? 100 : x.prozent; i.setAttribute("data-s", JSON.stringify(x.s)); i.style.width = "6em";
+      zeile(t, [x.name, x.fehlt ? "fehlt" : (x.wp / 1000).toLocaleString("de-DE") + " kWp", i]);
+    });
+    var r = e.solange_speicher_platz;
+    $("einspspan").checked = !!r; $("einspsp").hidden = !r;
+    $("einspspw").value = r ? r.wert_w : ""; $("einspspv").value = r ? r.voll_prozent : 95;
     $("einspfest").value = e.fest_w === null ? "" : e.fest_w / 1000;
   }
   $("einspknopf").onclick = function () {
     var anteile = {};
-    $("einsptab").querySelectorAll("input").forEach(function (i) { if (i.value !== "") anteile[i.getAttribute("data-s")] = Number(i.value); });
+    $("einsptab").querySelectorAll("input").forEach(function (i) { if (i.value !== "") JSON.parse(i.getAttribute("data-s")).forEach(function (k) { anteile[k] = Number(i.value); }); });
     var f = $("einspfest").value;
-    post("/api/netzbetreiber/einspeisung", { anteile: anteile, fest_w: f === "" ? null : Math.round(Number(f) * 1000) }, "einspmeldung", function () { EINSP = null; $("einspmeldung").textContent = "Gespeichert."; });
+    var sp = $("einspspan").checked ? { wert_w: $("einspspw").value === "" ? null : Number($("einspspw").value), voll_prozent: Number($("einspspv").value) } : false;
+    post("/api/netzbetreiber/einspeisung", { anteile: anteile, fest_w: f === "" ? null : Math.round(Number(f) * 1000), speicher: sp }, "einspmeldung", function () { EINSP = null; $("einspmeldung").textContent = "Gespeichert."; });
   };
+  $("einspspan").onchange = function () { $("einspsp").hidden = !this.checked; };
   $("schaltenan").onchange = function () { post("/api/netzbetreiber/schalten", { an: $("schaltenan").checked }, "schaltstand", function () {}); };
   function probeSenden(koerper) { post("/api/netzbetreiber/probe", koerper, "probestand", function () { laden(); if (window.emmLeisteNeuLaden) window.emmLeisteNeuLaden(); }); }
   $("probestart").onclick = function () {

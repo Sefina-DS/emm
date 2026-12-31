@@ -18,6 +18,8 @@ import secrets
 import threading
 import time
 
+from emm.kern import speicherorte
+
 BENUTZER = "emm"
 STANDARD_PASSWORT = "emm@2026"
 MIN_LAENGE = 8
@@ -102,7 +104,7 @@ def _schreiben(pfad, inhalt):
     os.makedirs(os.path.dirname(pfad), mode=0o700, exist_ok=True)
     with os.fdopen(os.open(pfad + ".neu", os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "w", encoding="utf-8") as f:
         json.dump(inhalt, f)
-    os.replace(pfad + ".neu", pfad)
+    speicherorte.ersetze(pfad + ".neu", pfad)
 
 
 def _marke(kennzeichen):

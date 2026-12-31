@@ -15,6 +15,8 @@ import struct
 import threading
 import time
 
+from emm.kern import speicherorte
+
 DATEI_NAME = "anlage.json"
 MODBUS_PORT = 502               # in Tests änderbar
 PAUSE_S = 1.3                   # Abstand der Abfragen an denselben Dongle
@@ -224,7 +226,7 @@ def _speichere(daten, d):
         os.makedirs(os.path.dirname(pfad), exist_ok=True)
         with open(tmp, "w", encoding="utf-8") as f:
             json.dump(d, f, ensure_ascii=False, indent=1)
-        os.replace(tmp, pfad)
+        speicherorte.ersetze(tmp, pfad)
 
 
 def _zahl(wert, name, von, bis, ganz=False, leer_ok=False):
@@ -424,7 +426,7 @@ def _archiviere(daten, w):
         os.makedirs(os.path.dirname(pfad), exist_ok=True)
         with open(pfad + ".tmp", "w", encoding="utf-8") as f:
             json.dump(arch, f, ensure_ascii=False, indent=1)
-        os.replace(pfad + ".tmp", pfad)
+        speicherorte.ersetze(pfad + ".tmp", pfad)
 
 
 def _archiv_anwenden(daten, eintrag):

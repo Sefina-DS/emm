@@ -14,7 +14,7 @@ import tomllib
 from emm.kern import speicherorte
 from emm.betrieb import begrenzen
 from emm.betrieb import lastschalter
-from emm.kern import anlage, zugaenge
+from emm.kern import anlage, netzleistung, zugaenge
 from emm.kern.geraete import Geraet, Messung, Rolle
 
 DAUER_S = 180                  # so lange gilt eine Vorgabe ohne Erneuerung
@@ -45,7 +45,8 @@ def _treiber(ordner=None):
 def eintraege(daten, ordner=None):
     """[(Eintrag der Anlage, Schreibweg-Modul)] der Erzeuger, die der Regler führen könnte."""
     treiber = _treiber(ordner)
-    return [(w, treiber[w["art"]]) for w in anlage.lade(daten).get("wechselrichter") or [] if isinstance(w, dict) and w.get("art") in treiber and w.get("schluessel")]
+    return [(w, treiber[w["art"]]) for w in anlage.lade(daten).get("wechselrichter") or [] if isinstance(w, dict) and w.get("art") in treiber and w.get("schluessel")
+            and not (w.get("ip") and netzleistung.weg(daten, w["ip"]) == "gateway")]     # hinter einem selbst regelnden Gateway sendet der Regler nichts
 
 
 def bereit(daten, schluessel, ordner=None, basis=None, jetzt=time.time):

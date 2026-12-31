@@ -60,7 +60,7 @@ import types
 
 from emm.kern import speicherorte
 from emm import version
-from emm.kern import aenderungswaechter, geraeteprofil, profilsuche
+from emm.kern import aenderungswaechter, geraeteprofil, profilsuche, zeitabgleich
 
 VORGABE_INTERVALL_S = 10.0
 VORGABE_PAUSE_S = 0.25
@@ -215,11 +215,7 @@ def konfig_laden(pfad):
 
 
 def _ntp_synchron():
-    try:
-        r = subprocess.run(["timedatectl", "show", "-p", "NTPSynchronized", "--value"], capture_output=True, text=True, timeout=10)
-        return r.stdout.strip() == "yes"
-    except (OSError, subprocess.SubprocessError):
-        return False
+    return zeitabgleich.synchron()
 
 
 class Kommunikator:
@@ -297,7 +293,7 @@ class Kommunikator:
         tmp = pfad + ".tmp"
         with open(tmp, "w") as f:
             json.dump(daten, f)
-        os.replace(tmp, pfad)
+        speicherorte.ersetze(tmp, pfad)
 
     def _eingang(self):
         """Offene Aufträge als [(Eingangszeit, id, Pfad, Quelle)]. Quelle: `auftraege` oder `schreiben`. Dateien mit ungültigem Namen und `.tmp` werden ignoriert."""

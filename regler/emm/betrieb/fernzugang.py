@@ -12,6 +12,7 @@ import re
 import time
 
 from emm.kern import fernzugang as fz
+from emm.kern import speicherorte
 
 ZUSTAND = "/var/lib/emm-fernzugang"
 GEHEIM = "/etc/emm/fernzugang"                                      # nur root: Schlüssel, Code-Hash, Konfiguration
@@ -40,18 +41,31 @@ def lies(pfad, vorgabe=None):
         return vorgabe
 
 
+def status_lesepfad(karte):
+    """Der alle paar Sekunden erneuerte Status liegt im Arbeitsspeicher (nur beim echten Zustandsordner)."""
+    if os.path.dirname(karte) != ZUSTAND:
+        return karte
+    return speicherorte.neuere(os.path.join(speicherorte.STATUS_ROOT, "fernzugang.json"), karte)
+
+
+def status_schreibpfad(karte):
+    if os.path.dirname(karte) != ZUSTAND:
+        return karte
+    return speicherorte.root_schreibpfad("fernzugang.json", karte)
+
+
 def schreibe(pfad, inhalt):
     os.makedirs(os.path.dirname(pfad), exist_ok=True)
     tmp = pfad + ".tmp"
     with open(tmp, "w", encoding="utf-8") as f:
         json.dump(inhalt, f, ensure_ascii=False, indent=1)
-    os.replace(tmp, pfad)
+    speicherorte.ersetze(tmp, pfad)
 
 
 def status(zustand=None, jetzt=time.time):
     """Was die Oberfläche anzeigt: Zustand, Beitrittsdatei (Text), letzte Protokollzeilen und ob eine Anforderung noch unbearbeitet liegt."""
     p = pfade(zustand)
-    s = lies(p["status"], {"zustand": "aus", "meldung": ""})
+    s = lies(status_lesepfad(p["status"]), {"zustand": "aus", "meldung": ""})
     b = lies(p["beitritt"], None)
     a = lies(p["anforderung"], None)
     zeilen = []

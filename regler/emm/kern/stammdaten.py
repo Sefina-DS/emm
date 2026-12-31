@@ -4,6 +4,7 @@ import json
 import os
 import re
 
+from emm.kern import speicherorte
 from emm.kern.fernzugang import NAME
 
 FELDER = ("anlage", "name", "strasse", "ort", "zaehlernummer", "marktlokation")
@@ -38,7 +39,7 @@ def speichern(daten, neu):
     os.makedirs(os.path.dirname(_pfad(daten)), exist_ok=True)
     with open(_pfad(daten) + ".tmp", "w", encoding="utf-8") as f:
         json.dump(d, f, ensure_ascii=False, indent=1)
-    os.replace(_pfad(daten) + ".tmp", _pfad(daten))
+    speicherorte.ersetze(_pfad(daten) + ".tmp", _pfad(daten))
     return d
 
 

@@ -22,9 +22,10 @@ def geraete(quellen):
     daten = os.path.dirname(os.path.dirname(os.path.abspath(pfad)))
     erg = [{"schluessel": w["schluessel"], "art": "erzeuger", "name": w.get("name"), "ip": None, "sn": str(w["seriennr"]), "daten": daten}
            for w in a.get("wechselrichter", []) if isinstance(w, dict) and w.get("art") == "anker-cloud" and w.get("seriennr")]
+    namen = geraeteregister.cloud_namen(daten)
     for k, x in geraeteregister.lade(daten)["geraete"].items():
         if k.startswith(cloudkonto.ZUGANG + ":") and (x.get("akku") or {}).get("zustand") == "aktiv":
-            erg.append({"schluessel": k + "#akku", "art": "akku", "name": x.get("name"), "ip": None, "sn": k.rsplit(":", 1)[1], "daten": daten})
+            erg.append({"schluessel": k + "#akku", "art": "akku", "name": geraeteregister.anzeigename(namen, k, x), "ip": None, "sn": k.rsplit(":", 1)[1], "daten": daten})
     return erg
 
 
@@ -42,7 +43,7 @@ def lese_eintrag(g, timeout, jetzt=time.time):
     else:
         if akku:
             return {"name": g["name"], "w": x.get("akku_w"), "soc": x.get("soc"), "v": None, "a": None, "temp_c": None}, None
-        e.update(w=x.get("pv_w"), soc=x.get("soc"), akku_w=x.get("akku_w"), erreichbar=True)
+        e.update(w=x.get("pv_w"), soc=x.get("soc"), akku_w=x.get("akku_w"), erreichbar=True, eingaenge=[{"w": w} for w in x.get("eingaenge_w") or []])
         return e, None
     if akku:
         e = {"name": g["name"], "w": None, "soc": None, "v": None, "a": None, "temp_c": None}

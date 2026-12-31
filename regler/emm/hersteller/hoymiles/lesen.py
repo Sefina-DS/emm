@@ -3,11 +3,14 @@
 Geräte sind die Einträge `art = "opendtu"` in `anlage.json` (`ip`, `seriennr`). Je Wechselrichter ein Aufruf `GET /api/livedata/status?inv=<Seriennummer>` (so liefert die OpenDTU die
 AC-Seite, jeden DC-Eingang und die Werte des Wechselrichters; Aufbau an einer echten OpenDTU gelesen, 20.12.2026). Zeile in `poll/opendtu_<Tag>.jsonl`:
 {"t", "ts", "dev": "opendtu", "erzeuger": [{"name", "w" (AC-Leistung, Erzeugung positiv), "v", "wh" (Gesamtertrag in Wh), "rueck_wh": null, "heute_wh", "temp_c", "erreichbar",
-"eingaenge": [{"w", "v", "a", "heute_wh"}], "fehler"?}]}. Das Format der Erzeuger-Einträge entspricht dem der Shelly-Aufzeichnung (`w` ist der Rohwert, Vorzeichen `positiv`)."""
+"eingaenge": [{"w", "v", "a", "heute_wh", "wh", "name"?}], "fehler"?}]}.
+Dazu je Wechselrichter, soweit die DTU sie liefert: "ac_a", "hz", "leistungsfaktor", "blind_var", "dc_w", "wirkungsgrad" (%), "liefert", "dtu_alter_s" (Alter des Funkwerts in der DTU) und
+"funk" (Signalstärke und Zähler der Funkstrecke); damit muss für Messwerte niemand in die Oberfläche der DTU. Das Format der Erzeuger-Einträge entspricht dem der Shelly-Aufzeichnung (`w` ist der Rohwert, Vorzeichen `positiv`)."""
 import datetime
 import json
 
 DEV = "opendtu"
+FUNK = ("rssi", "tx_request", "tx_re_request", "rx_success", "rx_fail_nothing", "rx_fail_partial", "rx_fail_corrupt")
 
 
 def _json(pfad):
@@ -61,11 +64,31 @@ def eintrag(g, status, fehler=None):
     e["wh"] = None if yt is None else round(yt * 1000, 1)
     e["heute_wh"] = _wert(inv, "YieldDay")
     e["temp_c"] = _wert(inv, "Temperature")
+    for von, nach in (("limit_absolute", "limit_w"), ("limit_relative", "limit_prozent")):     # eingestellte Grenze; -1 = die DTU kennt sie noch nicht
+        x = _wert(wr, von)
+        if e["erreichbar"] and x is not None and x > 0:
+            e[nach] = round(x, 1)
+    for name, x in (("ac_a", _wert(ac, "Current")), ("hz", _wert(ac, "Frequency")), ("leistungsfaktor", _wert(ac, "PowerFactor")), ("blind_var", _wert(ac, "ReactivePower")),
+                    ("dc_w", _wert(inv, "Power DC")), ("wirkungsgrad", _wert(inv, "Efficiency")), ("dtu_alter_s", _wert(wr, "data_age"))):
+        if x is not None:
+            e[name] = round(x, 3)
+    if isinstance(wr.get("producing"), bool):
+        e["liefert"] = wr["producing"]
+    funk = {k: x for k in FUNK if (x := _wert(wr.get("radio_stats"), k)) is not None}
+    if funk:
+        e["funk"] = funk
     dc = wr.get("DC") or {}
     for k in sorted(dc, key=lambda x: int(x) if str(x).isdigit() else 0):
         x = dc[k]
         if isinstance(x, dict):
-            e["eingaenge"].append({"w": None if not e["erreichbar"] else _wert(x, "Power"), "v": _wert(x, "Voltage"), "a": _wert(x, "Current"), "heute_wh": _wert(x, "YieldDay")})
+            gesamt = _wert(x, "YieldTotal")
+            eingang = {"w": None if not e["erreichbar"] else _wert(x, "Power"), "v": _wert(x, "Voltage"), "a": _wert(x, "Current"), "heute_wh": _wert(x, "YieldDay"),
+                       "wh": None if gesamt is None else round(gesamt * 1000, 1)}
+            name = x.get("name")
+            name = name.get("u") if isinstance(name, dict) else name            # Name, den der Eingang in der DTU trägt
+            if isinstance(name, str) and name.strip():
+                eingang["name"] = name.strip()
+            e["eingaenge"].append(eingang)
     return e
 
 

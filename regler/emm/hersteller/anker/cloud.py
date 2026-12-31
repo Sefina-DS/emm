@@ -9,6 +9,7 @@ import base64
 import datetime
 import hashlib
 import json
+import re
 import os
 import time
 import urllib.error
@@ -20,6 +21,7 @@ SCHLUESSEL_SERVER = ("04c5c00c4f8d1197cc7c3167c52bf7acb054d722f0ef08dcd7e0883236
 PFAD_ANMELDEN = "passport/login"
 PFAD_ANLAGEN = "power_service/v1/site/get_site_list"
 PFAD_STARTSEITE = "power_service/v1/site/get_scen_info"
+PFAD_GERAETE = "power_service/v1/app/get_relate_and_bind_devices"      # Geräteliste mit den in der App vergebenen Namen; nur für das Konto des Eigentümers (nach `anker-solix-api`)
 CODES_TOKEN = (401, 10004, 10007, 100053)
 SPERRE_S = 3600.0
 
@@ -148,6 +150,11 @@ class Client:
         return [{"site_id": str(x["site_id"]), "name": str(x.get("site_name") or "Anlage")}
                 for x in self.anfrage(PFAD_ANLAGEN, {}).get("site_list") or [] if isinstance(x, dict) and x.get("site_id")]
 
+    def geraetenamen(self):
+        """{Seriennummer: in der App vergebener Name}."""
+        return {str(x["device_sn"]): str(x["alias_name"]).strip()[:40] for x in self.anfrage(PFAD_GERAETE, {}).get("data") or []
+                if isinstance(x, dict) and x.get("device_sn") and str(x.get("alias_name") or "").strip()}
+
     def startseite(self, site_id):
         return self.anfrage(PFAD_STARTSEITE, {"site_id": site_id})
 
@@ -162,7 +169,40 @@ def _zahl(x):
 MODELLE = {"AE103": "Solarbank 4 E5000 Pro", "A17C1": "Solarbank 2 E1600 Pro", "AE100": "Power Dock", "AE1X0": "Smart Meter Gen 2"}
 # Speicherkapazität je Block in Wh nach Modell (Tabelle aus `anker-solix-api`). Die Cloud nennt nur die Zahl der Zusatzakkus; sie werden gleich groß wie der
 # Grundblock angenommen (bei Solarbank 2 und 4 so, gemischte Größen sind damit nicht erfasst).
+NUR_DC = ("A17C0", "A17C1", "A17C3")          # Solarbank ohne AC-Eingang: lädt nur über die eigene PV
 KAPAZITAET_WH = {"A17C0": 1600, "A17C1": 1600, "A17C2": 1600, "A17C3": 1600, "A17C5": 2688, "AE103": 5024}
+
+
+def _anteile(summe, speicher):
+    """Gewichte, nach denen die Summe auf die Speicher geht. Entladen: nach dem, was jeder über seine PV hinaus ausgibt. Laden: ein reiner DC-Speicher
+    bekommt höchstens seine eigene PV abzüglich Ausgang, den Rest teilen die anderen nach Kapazität."""
+    frei = [(e["pv_w"] or 0.0) - (e["ausgang_w"] or 0.0) for e in speicher]
+    kap = [e["kapazitaet_kwh"] or 0.0 for e in speicher]
+    if not all(kap):
+        kap = [1.0] * len(speicher)
+    if summe < 0:
+        aus = [max(-f, 0.0) for f in frei]
+        return [a / sum(aus) for a in aus] if sum(aus) else [k / sum(kap) for k in kap]
+    dc = [e["produkt"] in NUR_DC for e in speicher]
+    if all(dc) or not any(dc):
+        return [k / sum(kap) for k in kap]
+    fest = [min(max(f, 0.0), summe) if d else 0.0 for f, d in zip(frei, dc)]
+    rest = max(summe - sum(fest), 0.0)
+    ac = sum(k for k, d in zip(kap, dc) if not d)
+    return [(x if d else rest * k / ac) / summe for x, k, d in zip(fest, kap, dc)]
+
+
+def _summe_verteilen(info, speicher):
+    """Im Verbund am Power Dock stehen Laden und Entladen je Speicher auf 0, die Cloud nennt nur die Summe (am Gerät gesehen 30.12.2026: je Speicher 0,
+    zusammen 1621 W Laden, wie in der App). Dann wird die Summe auf die Speicher verteilt (`_anteile`): zusammen stimmt sie, je Speicher ist sie geschätzt."""
+    if not speicher or any(e["akku_w"] for e in speicher):
+        return
+    laden, entladen = _zahl(info.get("total_charging_power")), _zahl(info.get("battery_discharge_power"))
+    summe = (laden or 0.0) - (entladen or 0.0)
+    if not summe:
+        return
+    for e, anteil in zip(speicher, _anteile(summe, speicher)):
+        e["akku_w"] = round(summe * anteil, 1)
 
 
 def geraete_aus_startseite(d):
@@ -181,12 +221,18 @@ def geraete_aus_startseite(d):
         if e:
             laden, entladen = _zahl(x.get("bat_charge_power")), _zahl(x.get("bat_discharge_power"))
             pv = _zahl(x.get("photovoltaic_power"))
+            strings = x.get("pv_power")                  # Verbund am Power Dock: hier steht die laufende PV je Eingang; `photovoltaic_power` bleibt 0 oder
+            if isinstance(strings, dict) and _zahl(strings.get("total")) is not None:       # steht auf einem alten Wert (gesehen 30.12.2026: 367 W statt 47 W)
+                pv = _zahl(strings.get("total"))
+            eingaenge = [k for k in (strings or {}) if re.fullmatch(r"pv\d+", str(k))] if isinstance(strings, dict) else []
+            watt = [_zahl(strings[k]) for k in sorted(eingaenge, key=lambda k: int(k[2:]))]
             zusatz = _zahl(x.get("sub_package_num"))
-            e.update(pv_w=pv, soc=_zahl(x.get("battery_power")), ausgang_w=_zahl(x.get("output_power")), zusatzakkus=None if zusatz is None else int(zusatz),
+            e.update(pv_eingaenge=len(watt) or None, eingaenge_w=watt if any(watt) else [], pv_w=pv, soc=_zahl(x.get("battery_power")), ausgang_w=_zahl(x.get("output_power")), zusatzakkus=None if zusatz is None else int(zusatz),
                      kapazitaet_kwh=round(KAPAZITAET_WH[e["produkt"]] * (1 + int(zusatz or 0)) / 1000.0, 3) if e["produkt"] in KAPAZITAET_WH else None,
                      entlade_min_soc=_zahl(x.get("output_cutoff_data")) or None,
                      akku_w=None if laden is None and entladen is None else (laden or 0.0) - (entladen or 0.0))
             erg.append(e)
+    _summe_verteilen(d.get("solarbank_info") or {}, erg)
     netz = d.get("grid_info") or {}
     for x in netz.get("grid_list") or []:
         e = kopf(x, "zaehler")

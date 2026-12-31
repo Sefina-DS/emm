@@ -5,6 +5,7 @@ import json
 import os
 
 from emm.kern import anlage
+from emm.kern import geraeteregister
 from emm.kern import modell
 from emm.kern import treiberregister
 from emm.kern import wiedergabe as w
@@ -100,6 +101,21 @@ def _akkus_zum_zeitpunkt(vorb, t):
         if x is not None:
             erg.append({"name": name, "w": x[0], "soc": x[1]})
     return erg
+
+
+def _akku_kapazitaeten(daten):
+    """{Name: kWh} der Akkus hinter einem Gateway, für den nach Größe gewichteten Gesamt-Ladestand; ohne lesbare Angaben leer."""
+    try:
+        return {a.get("name"): a.get("kapazitaet_kwh") for a in geraeteregister.akku_paket(daten)["akkus"] if a.get("kapazitaet_kwh")}
+    except Exception:
+        return {}
+
+
+def _soc_gesamt(akkus, kap, sonst):
+    """Gesamt-Ladestand wie in der Übersicht: nach Größe gewichtet, wenn jeder Akku Ladestand und Größe hat, sonst `sonst`."""
+    if sonst is None or not akkus or not all(a["soc"] is not None and kap.get(a["name"]) for a in akkus):
+        return sonst
+    return round(sum(a["soc"] * kap[a["name"]] for a in akkus) / sum(kap[a["name"]] for a in akkus), 1)
 
 
 def _punkt_rollen(rollen, m, ac_w, shelly_w=0.0, lasten_w=None, akkus=None):
@@ -229,6 +245,7 @@ def _tag_berechnen(v, schritt_s=120, daten=None, tag_iso=None):
     ts_ac = {a: [x[0] for x in v.ac.get(a, [])] for a in arten}
     ts_sh = [x[0] for x in getattr(v, "shelly_ac", [])]
     akku_vorb = _akkus_vorbereiten(v)
+    kap = _akku_kapazitaeten(daten) if daten is not None and akku_vorb else {}
     for t, m in v.hybrid:
         if t - letzte < schritt_s or not m.erreichbar:
             continue
@@ -236,8 +253,9 @@ def _tag_berechnen(v, schritt_s=120, daten=None, tag_iso=None):
         i = bisect.bisect_right(lt, t) - 1
         last = round(lv[i][1]) if i >= 0 and t - lt[i] <= 150 else 0
         ac = {a: _letzter(v.ac.get(a, []), t, 120, ts_ac[a]) for a in arten}
-        p = _punkt_rollen(rollen, m, ac, _letzter(getattr(v, "shelly_ac", []), t, 120, ts_sh), last, _akkus_zum_zeitpunkt(akku_vorb, t))
-        out.append([round(t), p["pv"], p["haus"], p["netz"], p["akku"], p["soc"], last])
+        akkus = _akkus_zum_zeitpunkt(akku_vorb, t)
+        p = _punkt_rollen(rollen, m, ac, _letzter(getattr(v, "shelly_ac", []), t, 120, ts_sh), last, akkus)
+        out.append([round(t), p["pv"], p["haus"], p["netz"], p["akku"], _soc_gesamt(akkus, kap, p["soc"]), last])
     antwort = {"spalten": ["t", "pv", "haus", "netz", "akku", "soc", "lasten"], "daten": out, "summen": _summen(v, rollen=rollen),
                "unterbrechungen": {k: [[round(a), round(b)] for a, b in x] for k, x in w.unterbrechungen(v).items()}}
     if daten is not None:

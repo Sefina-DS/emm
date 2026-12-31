@@ -16,6 +16,7 @@ import json
 import os
 import threading
 
+from emm.kern import speicherorte
 from emm.kern import anlage, lasten, treiberregister, zugaenge
 
 DATEI_NAME = "geraete.json"
@@ -62,7 +63,7 @@ def _speichere(daten, d):
         os.makedirs(os.path.dirname(pfad), exist_ok=True)
         with open(tmp, "w", encoding="utf-8") as f:
             json.dump(d, f, ensure_ascii=False, indent=1)
-        os.replace(tmp, pfad)
+        speicherorte.ersetze(tmp, pfad)
 
 
 def _shelly_kennung(schluessel):
@@ -342,16 +343,18 @@ def geraete(daten):
             continue
         t = anlage.transport_von(w)
         genutzt[w.get("seriennr")] = {"weg": t.get("art"), "adresse": t.get("host") or t.get("adapter")}
-    erg = []
+    direkt = {_ident(k, g) for k, g in reg["geraete"].items() if not str(k).startswith("cloud:")} - {None}          # Kennungen der direkt erreichbaren Geräte
+    erg, namen = [], cloud_namen(daten)
     for k, g in reg["geraete"].items():
         fkt = [{"funktion": f, "zustand": zustand(daten, k, f, reg), "eingerichtet": _eingerichtet_fn(daten, reg, bestand, k, f)} for f in g.get("angebot", [])]
         fund = g.get("fund")
-        erg.append({"schluessel": k, "genutzt": genutzt.get(k), "name": g.get("name"), "art": g.get("art"), "modell": g.get("modell"), "funktionen": fkt,
+        erg.append({"schluessel": k, "genutzt": genutzt.get(k), "name": anzeigename(namen, k, g), "art": g.get("art"), "modell": g.get("modell"), "funktionen": fkt,
                     "eingerichtet": k in bestand or any(f["eingerichtet"] for f in fkt) or bool(g.get("sicherung")),
                     "fund": {x: fund.get(x) for x in ("weg", "adresse", "typ", "generation", "erkannt", "unterstuetzt", "grund", "gefunden", "zuletzt_gesehen", "angaben")} if fund else None,
                     "wege": [{"weg": w, "adresse": v.get("adresse"), "zuletzt_gesehen": v.get("zuletzt_gesehen")} for w, v in sorted((g.get("wege") or {}).items())],
                     "fund_status": (g.get("fund_status") or FUND_GESEHEN) if fund else None,                 # ohne Angabe (Register vor dieser Version): schon gesehen
                     "gateway": _gateway_von(fund),
+                    "auch_direkt": str(k).startswith("cloud:") and _ident(k, g) in direkt,                # zählt beim direkten Zugang
                     "doppelweg": doppel.get(k), "laderegler": g.get("laderegler"),
                     "zugang": zugaenge.gesetzt(k, zugaenge.pfad_fuer(daten)) if g.get("art") == "http-geraet" else None})
     return erg
@@ -456,6 +459,15 @@ def funde_http(g):
     return funde
 
 
+def cloud_namen(daten):
+    """{Geräteschlüssel: Name} der als Erzeuger eingerichteten Cloud-Geräte. Dieser Name gilt auch für ihren Akku, damit beides zusammen bleibt (auch nach Umbenennen)."""
+    return {w["schluessel"]: w["name"] for w in anlage.lade(daten)["wechselrichter"] if str(w.get("schluessel")).startswith("cloud:") and w.get("name")}
+
+
+def anzeigename(namen, k, g):
+    return namen.get(k) or g.get("name")
+
+
 def funde_cloud(anbieter, anbieter_name, geraete):
     """Funde hinter einer angebundenen Cloud: die Cloud selbst als Gateway und je Gerät ein Fund `cloud:<Anbieter>:<Seriennummer>`. Speicher bieten Erzeuger (PV)
     und Akku an; Zähler und Dock werden nur angezeigt."""
@@ -463,22 +475,27 @@ def funde_cloud(anbieter, anbieter_name, geraete):
     funde = [_fund(gw, "cloud-gateway", "cloud", "Cloud", "%s-Cloud" % anbieter_name, None, "Cloud-Konto", None, [],
                    "Gateway: die Geräte darunter werden einzeln eingerichtet", {})]
     gruende = {"zaehler": "Nur Anzeige: die Cloud ist zum Messen zu langsam, dafür den Zähler im Netz (Modbus) verwenden",
-               "dock": "Nur Anzeige: das Dock verbindet die Speicher und misst selbst nichts"}
-    for x in geraete:
+               "dock": "Nur Anzeige: aus der Cloud kommen vom Dock keine eigenen Messwerte"}
+    mehrfach = [x["name"] for x in geraete]
+    for i, x in enumerate(geraete):
+        if mehrfach.count(x["name"]) > 1:                      # gleiche Namen wären nicht zuzuordnen: (1), (2) … in der Reihenfolge der Cloud
+            x = dict(x, name="%s (%d)" % (x["name"], mehrfach[:i + 1].count(x["name"])))
         angebot = ["erzeuger", "akku"] if x["art"] == "speicher" else []
         funde.append(_fund("%s:%s" % (gw, x["sn"]), "cloud-geraet", "cloud", "Cloud", x["name"], x["modell"], x["modell"], None, angebot, gruende.get(x["art"], ""),
-                           {"seriennr": x["sn"], "ident": x["sn"], "gateway": gw, "teiltyp": x["art"], "anlage": x.get("anlage")}))
+                           {"seriennr": x["sn"], "ident": x["sn"], "gateway": gw, "teiltyp": x["art"], "anlage": x.get("anlage"), **({"eingaenge": x["pv_eingaenge"]} if x.get("pv_eingaenge") else {})}))
     return funde
 
 
 def cloud_entfernen(daten, anbieter):
-    """Entfernt die Funde einer Cloud (Gateway und Geräte). Geht nur, wenn keine Funktion eines dieser Geräte aktiv ist."""
+    """Entfernt eine Cloud mit allen ihren Geräten; noch aktive Funktionen werden vorher ausgeschaltet. An die Cloud selbst geht nichts."""
     gw = "cloud:%s" % anbieter
+    for k, g in lade(daten)["geraete"].items():
+        if k == gw or k.startswith(gw + ":"):
+            for f in g.get("angebot", []):
+                if zustand(daten, k, f) == AKTIV:
+                    schalten(daten, k, f, False)
     d = lade(daten)
     ks = [k for k in d["geraete"] if k == gw or k.startswith(gw + ":")]
-    aktiv = [d["geraete"][k].get("name") or k for k in ks if any(zustand(daten, k, f, d) == AKTIV for f in d["geraete"][k].get("angebot", []))]
-    if aktiv:
-        raise RegisterFehler("Erst deaktivieren: %s" % ", ".join(aktiv))
     for k in ks:
         del d["geraete"][k]
     _speichere(daten, d)
@@ -577,7 +594,7 @@ def einrichten(daten, schluessel, funktion, name=None, komponente=None, ausgang=
     if not fund.get("unterstuetzt"):
         raise RegisterFehler("Dieses Gerät wird nicht unterstützt: %s" % (fund.get("grund") or "unbekannt"))
     if zustand(daten, schluessel, funktion, reg) == AKTIV or funktion in (g.get("sicherung") or {}):
-        raise RegisterFehler("Diese Funktion ist schon eingerichtet; sie wird unter „Funktionen der Geräte“ aktiviert oder deaktiviert")
+        raise RegisterFehler("Diese Funktion ist schon eingerichtet; sie wird in der Geräteliste aktiviert oder deaktiviert")
     vorher = {"anlage": anlage.lade(daten), "lasten": lasten.lade(daten), "register": json.loads(json.dumps(reg))}
     neuer = schluessel
     try:
@@ -604,7 +621,7 @@ def einrichten(daten, schluessel, funktion, name=None, komponente=None, ausgang=
             if fund.get("art") not in ("gateway-geraet", "cloud-geraet"):
                 raise RegisterFehler("Der Akku dieses Geräts gehört zum Wechselrichter: zuerst den Wechselrichter einrichten")
             if "akku" in g:
-                raise RegisterFehler("Dieser Akku ist schon eingerichtet; er wird unter „Funktionen der Geräte“ aktiviert oder deaktiviert")
+                raise RegisterFehler("Dieser Akku ist schon eingerichtet; er wird in der Geräteliste aktiviert oder deaktiviert")
             g["akku"] = {"zustand": AKTIV, "kapazitaet_kwh": None, "quelle": "manuell"}
             _speichere(daten, reg)
             hinweis = "Eingerichtet. Die Kapazität in kWh ist beim Akku einzutragen (zählt sonst nicht ins Akkupaket); der Ladestand dieses Akkus fließt noch nirgends in die Prognose."
@@ -612,7 +629,7 @@ def einrichten(daten, schluessel, funktion, name=None, komponente=None, ausgang=
             if fund.get("art") != "gateway-geraet":
                 raise RegisterFehler("Dieses Gerät lässt sich nicht als Laderegler einrichten")
             if "laderegler" in g:
-                raise RegisterFehler("Dieser Laderegler ist schon eingerichtet; er wird unter „Funktionen der Geräte“ aktiviert oder deaktiviert")
+                raise RegisterFehler("Dieser Laderegler ist schon eingerichtet; er wird in der Geräteliste aktiviert oder deaktiviert")
             g["laderegler"] = {"zustand": AKTIV, "max_ladestrom_a": None, "akku": None}
             _speichere(daten, reg)
             hinweis = "Eingerichtet. Den maximalen Ladestrom (Datenblatt) eintragen und den Akku zuweisen, den dieser Laderegler lädt; erst dann zählt er in die mögliche Ladeleistung."
@@ -634,7 +651,7 @@ def einrichten(daten, schluessel, funktion, name=None, komponente=None, ausgang=
             else:
                 anlage.shelly_zaehler_hinzufuegen(daten, fund.get("adresse"), name, fund.get("typ") or fund.get("modell"))
                 neuer = "shelly-zaehler:%s" % fund.get("adresse")
-            hinweis = "Eingerichtet. Er ist noch nicht Netzzähler: unter „Funktionen der Geräte“ aktivieren (mit Hinweis und Bestätigung)."
+            hinweis = "Eingerichtet. Er ist noch nicht Netzzähler: in der Geräteliste aktivieren (mit Hinweis und Bestätigung)."
         else:
             raise RegisterFehler("Diese Funktion lässt sich noch nicht einrichten")
         neu = aufbauen(daten)
@@ -689,7 +706,7 @@ def entfernen(daten, schluessel):
 def akku_paket(daten):
     """Alle Akkus als ein Paket: Summe der Kapazität der aktiven Akkus und die Einzelliste. Ohne Register (ältere Instanz) gilt die Anlagenkapazität."""
     reg = lade(daten)
-    akkus = []
+    akkus, namen = [], cloud_namen(daten)
     from emm.kern import akkuwerte
     gelesen = akkuwerte.lesen(daten)
     from emm.kern import cloudkonto
@@ -697,11 +714,11 @@ def akku_paket(daten):
     for k, g in reg["geraete"].items():
         if "akku" in g.get("angebot", []) and "akku" in g:
             a = g["akku"]
-            akkus.append({"schluessel": k, "name": g.get("name"), "zustand": a.get("zustand", INAKTIV), "kapazitaet_kwh": a.get("kapazitaet_kwh"),
+            akkus.append({"schluessel": k, "name": anzeigename(namen, k, g), "zustand": a.get("zustand", INAKTIV), "kapazitaet_kwh": a.get("kapazitaet_kwh"),
                           "kapazitaet_quelle": a.get("quelle", "manuell"), "max_ladestrom_a": a.get("max_ladestrom_a"),
                           "max_laden_w": a.get("max_laden_w"), "max_entladen_w": a.get("max_entladen_w"),
                           "laderegler": ladegrenze(daten, k, None, None, reg)["laderegler"]})
-            kwh = aus_cloud.get(k) or (gelesen.get(g.get("name")) or {}).get("installiert_kwh")
+            kwh = aus_cloud.get(k) or (gelesen.get(akkus[-1]["name"]) or {}).get("installiert_kwh")
             if kwh:                                                  # vom Gerät gelesen: gilt vor dem Handeintrag
                 akkus[-1].update(kapazitaet_kwh=kwh, kapazitaet_quelle="geraet")
     if not akkus:

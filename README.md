@@ -18,15 +18,16 @@ Stand: ab Werk aus, bisher nur für Akkus hinter einem Victron GX. Ladebefehl un
 
 ## Was EMM heute kann
 
-- **Übersicht:** Stromfluss zwischen Erzeugung, Haus, Netz, Akku und geschalteten Lasten, dazu die Statistik für Tag, Woche, Monat und Jahr.
+- **Übersicht:** Stromfluss zwischen Erzeugung, Haus, Netz, Akku und geschalteten Lasten, dazu die Statistik für Tag, Woche, Monat und Jahr, am Tag auch mit dem Ladestand des Akkus.
 - **Geräte finden:** Ein Knopf sucht im Netz und an den USB-Adaptern. Du entscheidest, was übernommen wird.
+- **Anker SOLIX:** Zähler im Netzwerk lesen, Speicher über das Anker-Konto anzeigen (nur lesend, verzögert).
 - **Lastautomatik:** schaltet freigegebene Shelly-Verbraucher bei Überschuss. Sie ist anfangs aus und meldet dann nur, was sie tun würde.
 - **Leistung von Hand begrenzen:** Growatt mit WLAN-Stick, für eine gewählte Dauer.
 - **Hoymiles über OpenDTU-OnBattery regeln:** EMM ist der Stromzähler der DTU, die DTU regelt ihre Wechselrichter selbst (bisher nur bei kleiner Leistung geprüft).
 - **Akku über Victron:** Kapazität, Zellspannungen und Temperaturen vom Gerät lesen (LiFePO4), mit Hinweis, wenn der Ladestand nicht zum entnommenen Strom passt.
 - **PV-Prognose:** aus der Wetterprognose, getrennt für jede Dachfläche. Nach außen geht nur dein auf zwei Stellen gerundeter Standort.
 - **§14a und Einspeisung:** betroffene Geräte und ihre Reihenfolge eintragen, Ein/Aus-Geräte bei einer Begrenzung abschalten (nur mit Haken), eine Begrenzung zur Probe auslösen, Nachweis als PDF.
-- **Speichern, auch ohne USB-Stick:** Verlauf und Tagesbilanzen stehen in einer Datenbank. Ein Stick (32 GB reichen für Jahre) hält zusätzlich die Sekundenwerte, ein zweiter kann als Sicherung dienen. Ein neuer Stick lässt sich in der Oberfläche formatieren. Auf Wunsch schreibt EMM seine Werte in eine eigene InfluxDB.
+- **Speichern, auch ohne USB-Stick:** Verlauf und Tagesbilanzen stehen in einer Datenbank. Ein Stick (32 GB reichen für Jahre) hält zusätzlich die Sekundenwerte, ein zweiter kann als Sicherung dienen. Ein neuer Stick lässt sich in der Oberfläche formatieren. Auf Wunsch schreibt EMM seine Werte in eine eigene InfluxDB. Die SD-Karte wird dabei wenig beschrieben; bei einem Stromausfall können dafür bis zu 10 Minuten fehlen.
 - **Datensicherung** auf ein NAS (Synology) und **Aktualisierung** aus GitHub-Releases, die bei einem Fehler selbst zum alten Stand zurückkehrt.
 - **Fernzugang** über einen verschlüsselten Tunnel, standardmäßig aus.
 

@@ -4,7 +4,7 @@ import json
 import os
 import time
 
-from emm.kern import einspeisung, netzgrenze
+from emm.kern import einspeisung, netzgrenze, speicherorte
 
 PROTOKOLL = "eebus_lpc_"             # dieselben Tagesdateien, in die der Dienst schreibt
 LEBT_S = 30.0
@@ -49,7 +49,7 @@ def protokoll(daten, anzahl=None):
 def dienst_lebt(daten, t=None):
     """Meldet sich `emm-eebus` gerade? Er schreibt auch ausgeschaltet seine Statusdatei."""
     try:
-        stand = _lesen(os.path.join(daten, "bericht", "eebus_lpc.json"))["stand"]
+        stand = _lesen(speicherorte.status_lesepfad(daten, "eebus_lpc.json"))["stand"]
         return abs((time.time() if t is None else t) - stand) <= LEBT_S
     except (OSError, ValueError, KeyError, TypeError):
         return False
@@ -79,7 +79,7 @@ def _konfig_schreiben(daten, **neu):
     os.makedirs(os.path.dirname(pfad), exist_ok=True)
     with open(pfad + ".tmp", "w", encoding="utf-8") as f:
         json.dump(k, f, indent=1)
-    os.replace(pfad + ".tmp", pfad)
+    speicherorte.ersetze(pfad + ".tmp", pfad)
 
 
 def _einspeisewerte(daten):

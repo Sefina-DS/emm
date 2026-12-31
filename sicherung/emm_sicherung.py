@@ -18,6 +18,7 @@ for _p in (os.environ.get("EMM_LIB"), os.environ.get("EMM_PFAD"), "/opt/emm", os
         break
 from emm.betrieb import sicherung as S            # noqa: E402
 from emm.betrieb import sicherung_konfig as K     # noqa: E402
+from emm.kern import speicherorte               # noqa: E402
 
 TAKT_S = 30
 
@@ -29,10 +30,7 @@ def log(text):
 def zustand_schreiben(z):
     z["stand"] = time.time()
     os.makedirs(K.ZUSTANDSDIR, exist_ok=True)
-    tmp = K.ZUSTAND + ".tmp"
-    with open(tmp, "w", encoding="utf-8") as fh:
-        json.dump(z, fh, ensure_ascii=False, indent=1)
-    os.replace(tmp, K.ZUSTAND)
+    speicherorte.merken(K.zustand_ram(K.ZUSTAND), K.ZUSTAND, z, kern=lambda d: {k: v for k, v in d.items() if k != "stand"}, ensure_ascii=False, indent=1)
 
 
 def _ziel(z, konfig):

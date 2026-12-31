@@ -30,17 +30,21 @@ for _p in (os.environ.get("ENERGY_WATCHDOG_LIB"), os.environ.get("EMM_PFAD"), "/
         sys.path.insert(0, _p)
         break
 from emm.betrieb import watchdog_konfig as K        # noqa: E402
+from emm.kern import speicherorte, zeitabgleich      # noqa: E402
 
 ZUSTANDSDIR = os.environ.get("ENERGY_WATCHDOG_STATE", "/var/lib/energy-watchdog")
 LOGDATEI = os.path.join(ZUSTANDSDIR, "watchdog.log")
 PRUEFUNGEN = ("daten", "daten2", "sd", "wlan", "lan", "tunnel")
 HART_NACH_S = 180.0                     # hängt der Neustart, wird er nach so langer Zeit erzwungen
 ZUSTAND_ALLE_S = 60.0
+SD_SCHREIBPROBE_S = 3600.0              # so selten wird die Karte zur Probe beschrieben; „nur lesbar eingehängt“ wird bei jedem Durchgang geprüft
 ZELLEN_ZUSAMMEN_S = 600.0               # Wechsel der WLAN-Funkzelle werden so lange gesammelt und als eine Zeile protokolliert
 
 
 class System:
     """Alle Zugriffe auf das System. In den Tests durch eine Attrappe ersetzt."""
+
+    sd_probe = None                                   # Zeit der letzten gelungenen Schreibprobe auf der Karte
 
     def __init__(self):
         self.scan_fehler = False
@@ -129,12 +133,15 @@ class System:
         opts = (self._aus(["findmnt", "-no", "OPTIONS", "-T", pfad]) or "").strip().split(",")
         if "ro" in opts or "emergency_ro" in opts:
             return "nur lesbar eingehängt (%s)" % ",".join(opts), ""
-        t = pfad.rstrip("/") + "/.sd-watchdog"
-        if not self.ausfuehren(["timeout", "8", "sh", "-c", 'date +%s > "$1"', "sh", t], 12):
-            return "Schreibtest fehlgeschlagen", ""
-        v = self._aus(["timeout", "8", "cat", t], 12)
-        if not (v and v.strip()):
-            return "Lesetest fehlgeschlagen", ""
+        if self.sd_probe is None or self.uhr() - self.sd_probe >= SD_SCHREIBPROBE_S:
+            t = pfad.rstrip("/") + "/.sd-watchdog"
+            self.sd_probe = None                      # nach einem Fehler bei jedem Durchgang erneut, bis es wieder klappt
+            if not self.ausfuehren(["timeout", "8", "sh", "-c", 'date +%s > "$1" && sync "$1"', "sh", t], 12):
+                return "Schreibtest fehlgeschlagen", ""
+            v = self._aus(["timeout", "8", "cat", t], 12)
+            if not (v and v.strip()):
+                return "Lesetest fehlgeschlagen", ""
+            self.sd_probe = self.uhr()
         try:
             frei_mb = shutil.disk_usage(pfad).free / 1e6
         except OSError:
@@ -149,7 +156,7 @@ class System:
         return bool(ziel) and self.ausfuehren(["ping", "-c", "2", "-W", "2", "-q", ziel], 12)
 
     def ntp_ok(self):
-        return (self._aus(["timedatectl", "show", "-p", "NTPSynchronized", "--value"]) or "").strip() == "yes"
+        return zeitabgleich.synchron(fragen=lambda: self._aus(["timedatectl", "show", "-p", "NTPSynchronized", "--value"]))
 
     def tunnel_alter(self, iface):
         """Sekunden seit dem letzten Handshake; ohne Handshake oder bei Uhrsprung die Uptime."""
@@ -228,7 +235,7 @@ def _schreibe(pfad, daten):
     tmp = pfad + ".tmp"
     with open(tmp, "w", encoding="utf-8") as f:
         json.dump(daten, f, ensure_ascii=False)
-    os.replace(tmp, pfad)
+    speicherorte.ersetze(tmp, pfad)
 
 
 class Waechter:
@@ -276,6 +283,8 @@ class Waechter:
         os.makedirs(self.zdir, exist_ok=True)
         with open(os.path.join(self.zdir, "neustarts"), "w") as f:
             f.write(str(n))
+            f.flush()
+            os.fsync(f.fileno())                       # der Zähler schützt vor Neustart-Schleifen: sofort auf die Karte
 
     @property
     def trocken(self):
@@ -488,10 +497,12 @@ class Waechter:
         for n in PRUEFUNGEN:
             z = self.zust[n]
             pr[n] = {"aktiv": bool(self.k[n]["aktiv"]), "ok": z["ok"], "grund": z["grund"], "seit": z["seit_wall"], "ausfaelle": z["ausfaelle"]}
+        ram = speicherorte.root_schreibpfad("watchdog.json", None) if self.zdir == "/var/lib/energy-watchdog" else None
         try:
-            _schreibe(os.path.join(self.zdir, "zustand.json"),
+            speicherorte.merken(ram, os.path.join(self.zdir, "zustand.json"),
                       {"stand": self.wall(), "hinweis": hinweis, "trockenlauf": self.trocken, "neustart_erlaubt": bool(self.k["allgemein"]["neustart_erlaubt"]),
-                       "neustarts": self.neustarts, "max_neustarts": self.k["allgemein"]["max_neustarts"], "pruefungen": pr, "letzter_neustart": self.letzter_neustart})
+                       "neustarts": self.neustarts, "max_neustarts": self.k["allgemein"]["max_neustarts"], "pruefungen": pr, "letzter_neustart": self.letzter_neustart},
+                      kern=lambda d: {k: v for k, v in d.items() if k != "stand"}, ensure_ascii=False)
         except OSError:
             pass
 

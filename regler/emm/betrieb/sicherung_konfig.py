@@ -16,6 +16,7 @@ import zlib
 
 from emm.kern import fernzugang
 from emm.kern import stammdaten
+from emm.kern import speicherorte
 
 DATEN = "/mnt/emmdata/data"
 PFAD = DATEN + "/konfig/sicherung.json"
@@ -170,7 +171,7 @@ def _schreiben(pfad, inhalt, modus=0o644):
     fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, modus)
     with os.fdopen(fd, "w", encoding="utf-8") as fh:
         json.dump(inhalt, fh, ensure_ascii=False, indent=1)
-    os.replace(tmp, pfad)
+    speicherorte.ersetze(tmp, pfad)
 
 
 def speichern(neu, pfad=None):
@@ -381,9 +382,18 @@ def verbergen(text):
 
 # ---- Zustand und Auslöser ----
 
+def zustand_ram(karte):
+    """Kopie des Zustands im Arbeitsspeicher; None, wenn es nicht um den echten Zustandsordner geht."""
+    if os.path.dirname(karte) != "/var/lib/emm-sicherung" or not os.path.isdir(speicherorte.STATUS_RAM):
+        return None
+    return os.path.join(speicherorte.STATUS_RAM, "sicherung.json")
+
+
 def zustand_lesen(pfad=None):
     try:
-        with open(pfad or ZUSTAND, "r", encoding="utf-8") as fh:
+        karte = pfad or ZUSTAND
+        ram = zustand_ram(karte)
+        with open(speicherorte.neuere(ram, karte) if ram else karte, "r", encoding="utf-8") as fh:
             return json.load(fh)
     except (OSError, ValueError):
         return None

@@ -220,7 +220,7 @@ class TestGuiEinstellungen(unittest.TestCase):
     def test_seite_und_daten(self):
         with urllib.request.urlopen(self.basis + "/einstellungen", timeout=5) as r:
             seite = r.read().decode("utf-8")
-        self.assertIn("Zuordnung: USB-RS485-Adapter und Geräte", seite)
+        self.assertIn('id="geraeteliste"', seite)
         self.assertIn("Gerät hinzufügen", seite)                         # die Suchen liegen seit Schritt 4d im Fenster „Gerät hinzufügen“
         self.assertNotIn("Über WLAN suchen (Dongles im Netz)", seite)    # die alten Suchkarten gibt es nicht mehr
         with urllib.request.urlopen(self.basis + "/api/einstellungen", timeout=5) as r:

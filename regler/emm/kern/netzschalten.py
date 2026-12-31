@@ -5,6 +5,7 @@ import datetime
 import json
 import os
 
+from emm.kern import speicherorte
 from emm.kern import lasten
 
 LOG_PRAEFIX = "netzschalten_"
@@ -29,7 +30,7 @@ def _schreiben(pfad, d):
     os.makedirs(os.path.dirname(pfad), exist_ok=True)
     with open(pfad + ".tmp", "w", encoding="utf-8") as f:
         json.dump(d, f, ensure_ascii=False)
-    os.replace(pfad + ".tmp", pfad)
+    speicherorte.ersetze(pfad + ".tmp", pfad)
 
 
 def eingeschaltet(daten):

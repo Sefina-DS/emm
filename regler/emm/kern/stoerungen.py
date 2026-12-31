@@ -6,7 +6,7 @@ import json
 import os
 import time
 
-from emm.kern import akkupflege, akkuwerte, eebus_konfig, lastautomatik, netzgrenze, netzprobe, netzschalten
+from emm.kern import akkupflege, akkuwerte, eebus_konfig, lastautomatik, netzgrenze, netzprobe, netzschalten, speicherorte
 
 SEIT_FEHLSCHLAG_S = 3600.0
 
@@ -49,7 +49,8 @@ def aktuell(daten, t=None):
         if not eebus_konfig.dienst_lebt(daten, t):
             melde("stoerung", "Der EEBUS-Dienst läuft nicht. Vorgaben des Netzbetreibers kommen nicht an, es gilt der Ersatzwert.")
         else:
-            zustand = _lies(daten, "bericht", netzgrenze.QUELLEN["eebus"]).get("zustand")
+            ordner, datei = os.path.split(speicherorte.status_lesepfad(daten, netzgrenze.QUELLEN["eebus"]))
+            zustand = _lies(daten, ordner, datei).get("zustand")
             if zustand in ("failsafe", "autonom"):
                 seit = _seit(daten, zustand)
                 melde("stoerung", "Keine Verbindung zur Steuerbox%s%s." % ("" if seit is None else " seit " + _uhr(seit),
@@ -74,8 +75,12 @@ def aktuell(daten, t=None):
     for name, x in sorted(fehl.items()):
         if not x.get("ok"):
             melde("stoerung", "%s ließ sich um %s nicht %s." % (name, _uhr(x["t"]), "ausschalten" if x["art"] == "AUS" else "wieder einschalten"))
-    for pfad in sorted(glob.glob(os.path.join(glob.escape(daten), "bericht", "meldungen_*.json"))):      # Überwachungen der Geräte-Dienste
-        d = _lies(daten, "bericht", os.path.basename(pfad))
+    if speicherorte.ist_standard(daten) and os.path.isdir("/run/systemd/system") and not os.path.isdir(speicherorte.STATUS_RAM):
+        melde("hinweis", "Der Ordner für Statusdateien im Arbeitsspeicher fehlt (%s), sie werden auf die SD-Karte geschrieben. Ein Neustart des Geräts legt ihn an." % speicherorte.STATUS_RAM)
+    ordner = [os.path.join(daten, "bericht")] + ([speicherorte.STATUS_RAM] if speicherorte.ist_standard(daten) else [])
+    namen = {os.path.basename(p) for o in ordner for p in glob.glob(os.path.join(glob.escape(o), "meldungen_*.json"))}
+    for name in sorted(namen):                                                        # Überwachungen der Geräte-Dienste
+        d = _lies(daten, *os.path.split(speicherorte.status_lesepfad(daten, name)))
         if t - d.get("t", 0) <= 180:
             erg.extend(m for m in d.get("meldungen") or [] if isinstance(m, dict) and m.get("text"))
     pflege = akkupflege.zeichen(daten, t)

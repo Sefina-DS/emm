@@ -25,6 +25,8 @@ LAUF = [("hybrid", "/dev/ttyUSB1", 19200), ("pro", "/dev/ttyUSB3", 19200), ("mic
 
 
 def ntp_synchron():
+    if os.path.exists("/run/systemd/timesync/synchronized"):      # ohne timedatectl: der Aufruf startet jedes Mal einen Dienst und schreibt auf die Karte
+        return True
     try:
         r = subprocess.run(["timedatectl", "show", "-p", "NTPSynchronized", "--value"], capture_output=True, text=True, timeout=10)
         return r.stdout.strip() == "yes"

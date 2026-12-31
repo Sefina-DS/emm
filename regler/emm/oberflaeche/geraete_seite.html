@@ -53,6 +53,25 @@ h1{font-size:1.25rem;margin:0;font-weight:650}
 .geraet.stufe{padding:8px 0 8px 16px;border-top:1px dashed var(--linie)}
 .geraet.stufe .gn{font-weight:500}
 .fuss{color:var(--leise);font-size:.82rem;margin:8px 2px}
+.kachel{position:relative;padding:12px 16px}
+.kachel .kopf{font-weight:600;padding-right:36px}
+.kachel .unter{margin:2px 0 8px}
+.kachel .unten{display:flex;justify-content:space-between;align-items:flex-end;gap:10px}
+.kachel .watt{font-size:1.35rem;font-weight:650;font-variant-numeric:tabular-nums}
+.kachel .st{font-size:.85rem;color:var(--leise)}
+.kachel .st.ok{color:var(--ok)}.kachel .st.bad{color:var(--warn);font-weight:600}
+.lupe{position:absolute;top:8px;right:8px;width:32px;height:32px;padding:0;border-radius:8px;border:1px solid var(--linie);background:transparent;color:var(--leise);cursor:pointer;font-size:1rem}
+.lupe:hover{color:#e8edf3;border-color:var(--haus)}
+#erz,#weitere{grid-template-columns:repeat(auto-fill,minmax(280px,1fr))}
+dialog{color-scheme:dark;background:var(--karte);color:#e8edf3;border:1px solid var(--linie);border-radius:14px;padding:16px;width:100%;max-width:min(720px,96vw)}
+dialog h3{margin:0 0 4px;font-size:1rem}
+.lbox{border:1px solid var(--linie);border-radius:10px;padding:10px 12px;margin-top:14px}
+.leingaenge{display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:10px;margin-top:14px}
+.leingaenge .lbox{margin-top:0}
+dialog table{width:100%;border-collapse:collapse;font-size:.92rem}
+dialog td{padding:4px 0;border-top:1px solid var(--linie);vertical-align:top}
+dialog td+td{text-align:right;font-variant-numeric:tabular-nums}
+dialog button{font:inherit;color:#e8edf3;background:transparent;border:1px solid var(--linie);border-radius:8px;padding:5px 12px;cursor:pointer}
 </style></head><body>
 <div class="seite">
   <header>
@@ -64,12 +83,19 @@ h1{font-size:1.25rem;margin:0;font-weight:650}
   <h2 class="abschnitt">Erzeuger <span class="leise" id="erz-sum"></span></h2>
   <div class="gitter" id="erz"></div>
 
+  <div id="weitere-teil" hidden>
+  <h2 class="abschnitt">Netz und Speicher</h2>
+  <div class="gitter" id="weitere"></div>
+  </div>
+
+  <div id="last-teil">
   <div class="abschnitt-zeile"><h2 class="abschnitt">Dynamische Lasten <span class="leise" id="last-sum"></span></h2><select id="auto-aus" class="nur-angemeldet" aria-label="Auto-Aus nach" title="Auto-Aus: der Shelly schaltet nach dieser Zeit selbst aus, auch wenn der Pi ausfällt"></select></div>
   <div class="karte" id="lasten"></div>
   <div class="meldung" id="last-meldung" role="status"></div>
   <div class="fuss" id="last-fuss"></div>
+  </div>
 
-  <div class="nur-angemeldet">
+  <div class="nur-angemeldet" id="einst-teil" hidden>
   <h2 class="abschnitt">Einstellungen der Wechselrichter <span class="leise">alle Minute vom Einstellungs-Wächter gelesen</span></h2>
   <div class="gitter" id="einst"></div>
 
@@ -78,13 +104,17 @@ h1{font-size:1.25rem;margin:0;font-weight:650}
   <div class="fuss">„von außen“ heißt: Der Pi hat kurz davor nichts geschrieben, die Änderung kam also aus der Cloud, vom Display des Wechselrichters oder von einem anderen Gerät.</div>
   </div>
 </div>
+<dialog id="lupe-fenster">
+  <div style="display:flex;justify-content:space-between;align-items:center;gap:8px"><h2 id="lupe-titel" style="margin:0;font-size:1.15rem"></h2><button type="button" id="lupe-zu">Schließen</button></div>
+  <div id="lupe-inhalt"></div>
+</dialog>
 <script>
 const $ = id => document.getElementById(id);
 const MIN_W = 30;
 const fmt = w => Math.abs(w) >= 1000 ? (Math.abs(w) / 1000).toFixed(1).replace('.', ',') + ' kW' : Math.round(Math.abs(w)) + ' W';
 const kwh = x => x == null ? '–' : x.toLocaleString('de-DE', {minimumFractionDigits: x < 10 ? 2 : 1, maximumFractionDigits: x < 10 ? 2 : 1});
 const dauer = s => s < 90 ? Math.round(s) + ' s' : s < 5400 ? Math.round(s / 60) + ' Min.' : (s / 3600).toFixed(1).replace('.', ',') + ' Std.';
-const D = {jetzt: null, tag: null, anlage: null, lasten: null, einst: null};
+const D = {jetzt: null, tag: null, anlage: null, lasten: null, einst: null, werte: {}, live: {}, register: null, akkus: []};
 const AUTO_AUS = [[15, '15 Min.'], [30, '30 Min.'], [60, '1 Std.'], [120, '2 Std.'], [240, '4 Std.'], [480, '8 Std.']], AUTO_AUS_STANDARD = 60;
 let wahl = AUTO_AUS_STANDARD; try { const g = parseInt(localStorage.getItem('autoaus_min'), 10); if (AUTO_AUS.some(a => a[0] === g)) wahl = g; } catch (e) {}
 async function schalten(keys, an, knopf) {            // Handschaltung wie auf der Seite Lasten: Einschalten immer mit Auto-Aus im Shelly
@@ -106,27 +136,154 @@ function zeile(name, unter, unterKlasse, gross, klein) {
   z.appendChild(l); z.appendChild(r); return z;
 }
 
+const ROLLEN = {wechselrichter: 'Wechselrichter', erzeuger: 'Wechselrichter', netzzaehler: 'Netzzähler', akku: 'Akku', haushaltszaehler: 'Haushaltszähler', lastenzaehler: 'Lastenzähler'};
+const zahl = (x, einheit, stellen) => x == null ? '–' : x.toLocaleString('de-DE', {maximumFractionDigits: stellen == null ? 1 : stellen}) + ' ' + einheit;
+function zugang(a) {
+  const ip = a.ip ? ' · ' + a.ip : '';
+  if (a.art === 'opendtu') return 'über OpenDTU' + ip;
+  if (a.art === 'anker-cloud') return 'über die Anker-Cloud';
+  if (a.art === 'modbus-zaehler') return 'Modbus TCP' + ip;
+  if (a.art === 'shelly') return 'Shelly (WLAN)' + ip;
+  if (a.art === 'http-stick') return 'WLAN-Stick' + ip;
+  return a.adapter ? 'USB-RS485' : 'WLAN-Dongle' + ip;
+}
+function stand(a) {                                     // Werte eines Geräts aus allen Quellen
+  const e = ((D.jetzt || {}).erzeuger || []).find(x => x.name === a.name) || null, v = D.werte[a.name] || null, l = D.live[a.schluessel] || null;
+  const w = v && v.w != null ? v.w : e && e.leistung_w != null ? e.leistung_w : l && l.leistung_w != null ? l.leistung_w : null;
+  const summen = (D.tag && D.tag.summen) || {}, gleiche = ((D.anlage && D.anlage.wechselrichter) || []).filter(x => x.art === a.art).length;
+  const heute = v && v.heute_wh != null ? v.heute_wh / 1000 : gleiche === 1 && summen[a.art] != null ? summen[a.art] : null;
+  let st = ['✓ in Ordnung', 'ok'];
+  if (v && v.fehler) st = ['⚠ ' + v.fehler, 'bad'];
+  else if (v && v.erreichbar === false) st = ['schläft oder nicht erreichbar', ''];
+  else if (e && e.ok === false) st = ['⚠ Keine Verbindung' + (e.alter_s != null ? ' seit ' + dauer(e.alter_s) : ''), 'bad'];
+  else if (e && e.fehler) st = ['⚠ Wechselrichter meldet einen Fehler', 'bad'];
+  else if (!v && !e && !l) st = ['noch keine Werte', ''];
+  return {e: e, v: v, l: l, w: w, heute: heute, st: st};
+}
+function lupeZeilen(a) {
+  const s = stand(a), v = s.v, teile = [];
+  const teil = (titel, zeilen) => teile.push([titel, zeilen.filter(z => z[1] != null && z[1] !== '–' && z[1] !== '')]);
+  const jetzt = [['Leistung', s.w == null ? '–' : fmt(s.w)], ['Ertrag heute', s.heute == null ? '–' : kwh(s.heute) + ' kWh']];
+  if (v) jetzt.push(['Spannung (AC)', zahl(v.v, 'V')], ['Ertrag gesamt', v.wh == null ? '–' : kwh(v.wh / 1000) + ' kWh'], ['Temperatur', zahl(v.temp_c, '°C')],
+    ['Strom (AC)', zahl(v.ac_a, 'A', 2)], ['Frequenz', zahl(v.hz, 'Hz', 2)], ['Leistungsfaktor', zahl(v.leistungsfaktor, '', 3)], ['Blindleistung', zahl(v.blind_var, 'var', 1)],
+    ['Leistung (DC)', zahl(v.dc_w, 'W')], ['Wirkungsgrad', zahl(v.wirkungsgrad, '%', 1)], ['Erzeugt gerade', v.liefert == null ? '–' : v.liefert ? 'ja' : 'nein'],
+    ['Begrenzung', v.limit_w == null ? '–' : zahl(v.limit_w, 'W', 0) + (v.limit_prozent != null ? ' (' + zahl(v.limit_prozent, '%', 0) + ')' : '')], ['Stand der Werte', 'vor ' + dauer(v.alter_s)]);
+  else if (s.l && s.l.spannung_v) jetzt.push(['Spannung', zahl(s.l.spannung_v, 'V')]);
+  if (s.e && s.e.unterbrechungen) jetzt.push(['Unterbrechungen heute', String(s.e.unterbrechungen)]);
+  teil('Jetzt', jetzt);
+  ((v && v.eingaenge) || []).forEach((x, i) => teil('Eingang ' + (i + 1) + (x.name ? ' · ' + x.name : ''), [['Leistung', zahl(x.w, 'W')], ['Spannung', zahl(x.v, 'V')], ['Strom', zahl(x.a, 'A', 2)], ['Ertrag heute', x.heute_wh == null ? '–' : zahl(x.heute_wh, 'Wh', 0)], ['Ertrag gesamt', x.wh == null ? '–' : kwh(x.wh / 1000) + ' kWh']]));
+  const f = (v && v.funk) || null, anzahl = n => n == null ? '–' : String(n);
+  if (f) teil('Funk zur DTU', [['Signalstärke', zahl(f.rssi, 'dBm', 0)], ['Alter in der DTU', v.dtu_alter_s == null ? '–' : dauer(v.dtu_alter_s)], ['Anfragen', anzahl(f.tx_request)], ['Wiederholt', anzahl(f.tx_re_request)],
+    ['Antworten', anzahl(f.rx_success)], ['Ohne Antwort', anzahl(f.rx_fail_nothing)], ['Unvollständig', anzahl(f.rx_fail_partial)], ['Fehlerhaft', anzahl(f.rx_fail_corrupt)]]);
+  const geraet = [['Modell', a.modell], ['Nennleistung', a.nennleistung_w ? zahl(a.nennleistung_w, 'W', 0) : '–'], ['Seriennummer', a.seriennr], ['Zugang', zugang(a)]];
+  (a.eingaenge || []).forEach((x, i) => { if (x.belegt && x.module && x.modul_wp) geraet.push(['Module an Eingang ' + (i + 1), x.module + ' × ' + x.modul_wp + ' Wp' + (x.azimut_grad != null ? ', Ausrichtung ' + x.azimut_grad + '°' : '')]); });
+  teil('Gerät', geraet);
+  return teile;
+}
+let lupeName = null;
+function lupeFuellen() {
+  if (!lupeName || !$('lupe-fenster').open) return;
+  const wg = weitereListe().find(x => x.id === lupeName);
+  const a = wg || ((D.anlage && D.anlage.wechselrichter) || []).find(x => x.name === lupeName); if (!a) return;
+  $('lupe-titel').textContent = a.name;
+  const box = $('lupe-inhalt'); box.innerHTML = '';
+  let eingaenge = null;                                    // Eingänge stehen nebeneinander, jeder in seinem eigenen Rahmen
+  (wg ? wg.teile : lupeZeilen(a)).forEach(([titel, zeilen]) => {
+    if (!zeilen.length) return;
+    const rahmen = el('div', 'lbox'), t = el('table'); rahmen.appendChild(el('h3', null, titel));
+    zeilen.forEach(z => { const r = el('tr'); r.appendChild(el('td', null, z[0])); r.appendChild(el('td', null, z[1])); t.appendChild(r); });
+    rahmen.appendChild(t);
+    if (titel.indexOf('Eingang ') !== 0) { eingaenge = null; box.appendChild(rahmen); return; }
+    if (!eingaenge) { eingaenge = el('div', 'leingaenge'); box.appendChild(eingaenge); }
+    eingaenge.appendChild(rahmen);
+  });
+}
+$('lupe-zu').onclick = () => $('lupe-fenster').close();
+
+function zaehlerZugang(q) {                               // [Name, Zugang] des gewählten Netzzählers aus seiner Kennung
+  const a = D.anlage || {}, art = q.split(':')[0], wert = q.slice(art.length + 1);
+  const liste = art === 'shelly' ? a.shelly_zaehler : art === 'modbus' ? a.modbus_zaehler : [];
+  const z = (liste || []).find(x => x.seriennr === wert || x.ip === wert) || {};
+  return [z.name || 'Netzzähler', art === 'shelly' ? 'Shelly (WLAN) · ' + (z.ip || wert) : art === 'modbus' ? 'Modbus TCP' + (z.ip ? ' · ' + z.ip : '') : art === 'adapter' ? 'USB-RS485' : ''];
+}
+function speicherErzeuger(a) {                             // der Erzeuger-Eintrag, der dasselbe Gerät ist wie dieser Cloud-Speicher
+  const k = String(a.schluessel || '');
+  return k.indexOf('cloud:') !== 0 ? null : ((D.anlage && D.anlage.wechselrichter) || []).find(w => w.seriennr && k.endsWith(':' + w.seriennr)) || null;
+}
+function weitereListe() {                                  // Netzzähler und Akkus: eigene Geräte, die nichts erzeugen
+  const j = D.jetzt || {}, f = j.fluss || {}, erg = [];
+  const q = D.anlage && D.anlage.netzzaehler && D.anlage.netzzaehler.quelle;
+  if (q && q.indexOf('wr:') !== 0) {                       // CT-Klemmen eines Wechselrichters sind kein eigenes Gerät
+    const [name, weg] = zaehlerZugang(q), ok = ((j.verbindung || {}).zaehler || {}).online, w = f.netz;
+    const richtung = w == null ? '' : Math.abs(w) < MIN_W ? 'kein Austausch' : w < 0 ? 'Bezug' : 'Einspeisung';          // Einspeisung positiv
+    erg.push({id: 'netz', name: name, unter: 'Netzzähler' + (weg ? ' · ' + weg : ''), watt: w == null ? '–' : fmt(w), klein: richtung,
+      st: ok ? ['✓ in Ordnung', 'ok'] : ok === false ? ['⚠ Keine Verbindung', 'bad'] : ['noch keine Werte', ''],
+      teile: [['Jetzt', [['Leistung', w == null ? '–' : fmt(w)], ['Richtung', richtung || '–']]], ['Gerät', [['Zugang', weg || '–']]]]});
+  }
+  const paket = ((D.register || {}).akku) || {}, einzeln = D.akkus.length ? D.akkus : ((j.akku || {}).einzeln) || [];
+  let akkus = (paket.akkus || []).filter(a => a.zustand === 'aktiv');
+  if (!akkus.length && f.soc != null) akkus = [{name: 'Akku', kapazitaet_kwh: paket.kapazitaet_kwh}];                     // Akku am Hybrid ohne eigenen Eintrag
+  akkus.forEach((a, i) => {
+    const e = einzeln.find(x => x.name === a.name), allein = akkus.length === 1;
+    const soc = e ? e.soc : allein ? f.soc : null, w = e ? e.w : allein ? f.akku : null;                                  // Laden positiv
+    const lad = w == null ? '' : Math.abs(w) < MIN_W ? 'ruht' : (w > 0 ? 'lädt ' : 'entlädt ') + fmt(w);
+    const weg = String(a.schluessel || '').indexOf('cloud:') === 0 ? 'über die Anker-Cloud' : '';
+    const wr = speicherErzeuger(a), pv = wr ? stand(wr).w : null;                                       // Speicher mit eigener PV: eine Kachel für beides
+    const x = e || {}, roh = wr ? D.werte[wr.name] : null;                                              // Messwerte des Akkus; Eingänge eines Speichers
+    const eingaenge = ((roh && roh.eingaenge) || []).map((y, n) => ['Eingang ' + (n + 1), [['Leistung', zahl(y.w, 'W')]]]);
+    erg.push({id: 'akku:' + i, name: a.name, unter: (wr ? 'Speicher' : 'Akku') + (weg ? ' · ' + weg : ''), watt: soc == null ? '–' : Math.round(soc) + ' %',
+      klein: [lad, pv == null ? '' : 'PV ' + fmt(pv)].filter(x => x).join(' · '),
+      st: e && e.online === false ? ['⚠ Keine Verbindung', 'bad'] : soc == null ? ['noch keine Werte', ''] : ['✓ in Ordnung', 'ok'],
+      teile: [['Jetzt', [['Ladestand', soc == null ? '–' : Math.round(soc) + ' %'], ['Leistung', lad || '–'], ['PV', pv == null ? '–' : fmt(pv)],
+                         ['Spannung', zahl(x.v, 'V')], ['Strom', zahl(x.a, 'A')], ['Temperatur', zahl(x.temp_c, '°C')], ['Zustand (SoH)', zahl(x.soh, '%', 0)]]]].concat(eingaenge, [
+              ['Gerät', [['Modell', (wr && wr.modell) || '–'], ['Kapazität', a.kapazitaet_kwh ? zahl(a.kapazitaet_kwh, 'kWh', 2) : '–'],
+                         ['Seriennummer', (wr && wr.seriennr) || '–'], ['Zugang', weg || '–']]]])});
+  });
+  erg.forEach(x => { x.teile = x.teile.map(([t, z]) => [t, z.filter(y => y[1] !== '–')]); });
+  return erg;
+}
+function weitere() {
+  const g = $('weitere'), liste = weitereListe(); g.innerHTML = '';
+  $('weitere-teil').hidden = !liste.length;
+  liste.forEach(x => {
+    const k = el('div', 'karte kachel');
+    k.appendChild(el('div', 'kopf', x.name)); k.appendChild(el('div', 'unter', x.unter));
+    const u = el('div', 'unten'), l = el('div'), r = el('div', 'gw');
+    l.appendChild(el('span', 'st ' + x.st[1], x.st[0]));
+    r.appendChild(el('div', 'watt', x.watt)); r.appendChild(el('div', 'st', x.klein));
+    u.appendChild(l); u.appendChild(r); k.appendChild(u);
+    const lp = el('button', 'lupe', '🔍'); lp.type = 'button'; lp.title = 'Alle Werte'; lp.setAttribute('aria-label', 'Alle Werte von ' + x.name);
+    lp.onclick = () => { lupeName = x.id; $('lupe-fenster').showModal(); lupeFuellen(); };
+    k.appendChild(lp); g.appendChild(k);
+  });
+}
+
 function erzeuger() {
   const g = $('erz'); g.innerHTML = '';
-  const j = D.jetzt || {}, f = j.fluss || {}, s = D.tag || {}, an = (D.anlage && D.anlage.wechselrichter) || [];
-  let summe = 0;
-  (j.erzeuger || []).forEach(e => {                           // alle Erzeuger der Anlage (Rolle „erzeuger“), die Liste kommt aus der Anlage
-    const a = an.find(x => x.name === e.name) || an.find(x => x.art === e.art) || {}, w = e.leistung_w;
-    const kwp = (a.eingaenge || []).filter(x => x.belegt).reduce((t, x) => t + (x.kwp || 0), 0);
-    let fehler = null;
-    if (e.ok === false) fehler = 'Keine Verbindung' + (e.alter_s != null ? ' seit ' + dauer(e.alter_s) : '');
-    else if (e.fehler) fehler = 'Wechselrichter meldet einen Fehler';
-    const k_ = el('div', 'karte');
-    k_.appendChild(zeile(e.name, fehler ? '⚠ ' + fehler : '✓ in Ordnung', fehler ? 'bad' : 'ok', w == null ? '–' : fmt(w), 'heute ' + (s.summen && s.summen[e.art] != null ? kwh(s.summen[e.art]) + ' kWh' : '–')));
-    if (e.art !== 'shelly') {                                  // Balkon-PV hat weder Nennleistung noch Module in der Anlage
-      const nenn = a.nennleistung_w ? (a.nennleistung_w / 1000).toLocaleString('de-DE') + ' kW' : '–';
-      k_.appendChild(zeile('Nennleistung', a.modell || '', '', nenn, ''));
-      k_.appendChild(zeile('Solarmodule', (a.eingaenge || []).filter(x => x.belegt).length + ' belegte Eingänge', '', kwp ? kwp.toLocaleString('de-DE', {maximumFractionDigits: 2}) + ' kWp' : '–', ''));
-    }
-    if (w != null) summe += w;
-    g.appendChild(k_);
+  const s = D.tag || {}, f = (D.jetzt || {}).fluss || {}, an = (D.anlage && D.anlage.wechselrichter) || [];
+  let summe = 0, heute = 0, alleHeute = an.length > 0;
+  const alsSpeicher = new Set((((D.register || {}).akku || {}).akkus || []).filter(a => a.zustand === 'aktiv').map(speicherErzeuger).filter(w => w).map(w => w.name));
+  an.forEach(a => {
+    const x = stand(a), rollen = a.rollen || [];
+    if (x.w != null) summe += x.w;
+    if (x.heute != null) heute += x.heute; else alleHeute = false;
+    if (alsSpeicher.has(a.name)) return;                  // zählt in der Summe, steht aber unten als Speicher
+    const k = el('div', 'karte kachel');
+    k.appendChild(el('div', 'kopf', a.name));
+    k.appendChild(el('div', 'unter', (rollen.length ? rollen.map(r => ROLLEN[r] || r).join(', ') : 'Wechselrichter') + ' · ' + zugang(a)));
+    const u = el('div', 'unten'), l = el('div'), r = el('div', 'gw');
+    l.appendChild(el('span', 'st ' + x.st[1], x.st[0]));
+    r.appendChild(el('div', 'watt', x.w == null ? '–' : fmt(x.w))); r.appendChild(el('div', 'st', 'heute ' + (x.heute == null ? '–' : kwh(x.heute) + ' kWh')));
+    u.appendChild(l); u.appendChild(r); k.appendChild(u);
+    const lp = el('button', 'lupe', '🔍'); lp.type = 'button'; lp.title = 'Alle Werte'; lp.setAttribute('aria-label', 'Alle Werte von ' + a.name);
+    lp.onclick = () => { lupeName = a.name; $('lupe-fenster').showModal(); lupeFuellen(); };
+    k.appendChild(lp); g.appendChild(k);
   });
-  $('erz-sum').textContent = 'jetzt ' + fmt(f.pv == null ? summe : f.pv) + ' · heute ' + (s.summen ? kwh(s.summen.produktion) + ' kWh' : '–');
+  $('erz').previousElementSibling.hidden = an.length > 0 && alsSpeicher.size === an.length;
+  if (!an.length && D.anlage) g.appendChild(el('div', 'fuss', 'Noch keine Geräte.'));
+  const tag = alleHeute ? heute : s.summen ? s.summen.produktion : null;
+  $('erz-sum').textContent = an.length ? 'jetzt ' + fmt(f.pv == null ? summe : f.pv) + ' · heute ' + (tag == null ? '–' : kwh(tag) + ' kWh') : '';
+  lupeFuellen();
 }
 
 function schalterKnopf(an, name, aus, aktion) {
@@ -136,6 +293,7 @@ function schalterKnopf(an, name, aus, aktion) {
 function mitSchalter(z, sw) { const gw = z.lastChild, box = el('div', 'rechts'); z.removeChild(gw); box.appendChild(gw); box.appendChild(sw); z.appendChild(box); return z; }
 function lasten() {
   const k = $('lasten'); k.innerHTML = '';
+  $('last-teil').hidden = !!D.lasten && !(D.lasten.lasten || []).length;
   const dd = D.lasten, s = (D.tag && D.tag.summen) || {}, f = ((D.jetzt || {}).fluss) || {};
   if (!dd) { k.appendChild(zeile('Wird geladen …', '', '', '', '')); return; }
   const heute = {}; ((s.lasten && s.lasten.je_last) || []).forEach(x => { heute[x.name] = x; });
@@ -174,7 +332,7 @@ function lasten() {
 
 function einstellungen() {
   const g = $('einst'); g.innerHTML = '';
-  const e = D.einst; if (!e) return;
+  const e = D.einst; $('einst-teil').hidden = !(e && Object.keys(e.geraete || {}).length); if (!e) return;
   Object.keys(e.geraete || {}).forEach(k => {                  // jedes Gerät, für das Einstellungen gelesen werden (Hybrid zuerst)
     const n = k.toUpperCase(), x = e.geraete[k], a = ((D.anlage && D.anlage.wechselrichter) || []).find(w => w.art === k) || {};
     const c = el('div', 'karte'); c.appendChild(el('h3', null, a.name || n));
@@ -211,19 +369,20 @@ function aenderungen() {
   AUTO_AUS.forEach(([m, t]) => { const o = el('option', null, 'Auto-Aus ' + t); o.value = m; if (m === wahl) o.selected = true; sel.appendChild(o); });
   sel.onchange = () => { wahl = parseInt(sel.value, 10); try { localStorage.setItem('autoaus_min', String(wahl)); } catch (e) {} };
 })();
-function alles() { erzeuger(); lasten(); einstellungen(); aenderungen(); }
+function alles() { erzeuger(); weitere(); lasten(); einstellungen(); aenderungen(); }
 async function holen(url) { return (await fetch(url, {cache: 'no-store'})).json(); }
 async function laden() {
   try {
-    const [j, t, l] = await Promise.all([holen('/api/jetzt'), holen('/api/tag'), holen('/api/lasten')]);
-    D.jetzt = j; D.tag = t; D.lasten = l;
+    const [j, t, l, w, v, ak] = await Promise.all([holen('/api/jetzt'), holen('/api/tag'), holen('/api/lasten'), holen('/api/geraete/dtu_werte'), holen('/api/erzeuger'), holen('/api/geraete/akku_werte')]);
+    D.jetzt = j; D.tag = t; D.lasten = l; D.werte = w || {}; D.live = v || {}; D.akkus = (ak && ak.akkus) || [];
     $('status-punkt').className = 'punkt ok'; $('status-text').textContent = 'Stand ' + new Date().toLocaleTimeString('de-DE', {hour: '2-digit', minute: '2-digit', second: '2-digit'});
   } catch (e) { $('status-punkt').className = 'punkt fehler'; $('status-text').textContent = 'keine Verbindung'; }
   alles();
 }
 async function langsam() {
   if (!document.documentElement.classList.contains('emm-gast')) { try { D.einst = await holen('/api/geraete/einstellungen'); } catch (e) {} }
-  try { if (!D.anlage) D.anlage = (await holen('/api/einstellungen')).anlage; } catch (e) {}
+  try { D.anlage = (await holen('/api/einstellungen')).anlage || D.anlage; } catch (e) {}
+  try { D.register = await holen('/api/geraete'); } catch (e) {}
   alles();
 }
 langsam().then(laden); setInterval(laden, 5000); setInterval(langsam, 30000);

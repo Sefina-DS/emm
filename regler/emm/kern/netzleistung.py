@@ -22,6 +22,35 @@ def fuehrung(daten):
         return {}
 
 
+def weg(daten, ip):
+    """Wie die Geräte hinter einem Gateway geregelt werden: "gateway" (das Gateway regelt selbst nach dem Wert von EMM) oder "einzeln" (der Regler von EMM sendet an jedes
+    Gerät). Solange EMM das Gateway führt, gilt immer "gateway": So senden nie beide an dasselbe Gerät."""
+    if ip in fuehrung(daten):
+        return "gateway"
+    try:
+        with open(os.path.join(daten, "konfig", "regelweg.json"), encoding="utf-8") as f:
+            return "gateway" if json.load(f).get(ip) == "gateway" else "einzeln"
+    except (OSError, ValueError, AttributeError):
+        return "einzeln"
+
+
+def weg_setzen(daten, ip, neu):
+    if neu not in ("gateway", "einzeln"):
+        raise ValueError("Der Regelweg ist \"gateway\" oder \"einzeln\"")
+    pfad = os.path.join(daten, "konfig", "regelweg.json")
+    try:
+        with open(pfad, encoding="utf-8") as f:
+            d = json.load(f)
+        d = d if isinstance(d, dict) else {}
+    except (OSError, ValueError):
+        d = {}
+    d[ip] = neu
+    os.makedirs(os.path.dirname(pfad), exist_ok=True)
+    with open(pfad + ".tmp", "w", encoding="utf-8") as f:
+        json.dump(d, f, indent=1)
+    os.replace(pfad + ".tmp", pfad)
+
+
 def nummer_fuer(daten, ip):
     """Die feste Nummer dieser DTU; eine neue bekommt die nächste nach der höchsten je vergebenen."""
     d = fuehrung(daten)
@@ -54,6 +83,6 @@ def wert(daten, t=None):
     if n is None:
         return None
     bezug, alter = n
-    erlaubt = einspeisung.wirksam_w(daten, t)
+    erlaubt = einspeisung.fuer_fremdregler_w(daten, t)
     frei = erlaubt >= einspeisung.KEINE_GRENZE_W
     return {"power_w": round(OHNE_GRENZE_W if frei else bezug + erlaubt, 1), "netz_w": round(bezug, 1), "erlaubt_w": None if frei else erlaubt, "alter_s": round(alter, 1)}

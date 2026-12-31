@@ -232,7 +232,7 @@ def _speichere(daten, d):
         os.makedirs(os.path.dirname(pfad), exist_ok=True)
         with open(tmp, "w", encoding="utf-8") as f:
             json.dump(d, f, ensure_ascii=False, indent=1)
-        os.replace(tmp, pfad)
+        speicherorte.ersetze(tmp, pfad)
 
 
 def _name_pruefen(name):
@@ -416,7 +416,7 @@ def entfernen(daten, schluessel):
             t["freigegeben"] = [x for x in t["freigegeben"] if x != schluessel]
             with open(pfad + ".tmp", "w", encoding="utf-8") as f:
                 json.dump(t, f)
-            os.replace(pfad + ".tmp", pfad)
+            speicherorte.ersetze(pfad + ".tmp", pfad)
     except (OSError, ValueError, AttributeError):
         pass
 

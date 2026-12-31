@@ -17,6 +17,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 
+from emm.kern import speicherorte
 from emm.kern import zugaenge
 
 ARTEN = ("einstellung",)
@@ -123,7 +124,7 @@ def _speichere(daten, d):
     os.makedirs(os.path.dirname(_pfad(daten)), exist_ok=True)
     with open(_pfad(daten) + ".tmp", "w", encoding="utf-8") as f:
         json.dump(d, f, ensure_ascii=False)
-    os.replace(_pfad(daten) + ".tmp", _pfad(daten))
+    speicherorte.ersetze(_pfad(daten) + ".tmp", _pfad(daten))
 
 
 def _protokoll(daten, t, name, prozent, ok, von):

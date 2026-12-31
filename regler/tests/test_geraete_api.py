@@ -98,7 +98,7 @@ class GeraeteApi(unittest.TestCase):
     def test_seite_hat_karte(self):
         with urllib.request.urlopen(self.basis + "/einstellungen", timeout=5) as r:
             seite = r.read().decode("utf-8")
-        self.assertIn("Funktionen der Geräte", seite)
+        self.assertIn('id="geraeteliste"', seite)
         self.assertIn("/api/geraete/schalten", seite)
         self.assertIn("bestaetigt: true", seite)
         self.assertIn("Funktionen dieses Geräts", seite)                  # Abschnitt im Gerätefenster

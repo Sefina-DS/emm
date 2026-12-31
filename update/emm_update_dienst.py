@@ -12,6 +12,7 @@ import json
 import subprocess
 import os
 import re
+import signal
 import sys
 import time
 
@@ -202,7 +203,7 @@ class Dienst:
         if self.jetzt() - self.lebenszeichen_zuletzt < LEBENSZEICHEN_ALLE_S:
             return
         self.lebenszeichen_zuletzt = self.jetzt()
-        akt._schreibe(self.p["dienst"], {"ts": self.jetzt(), "version": ver.lese()})
+        akt._schreibe(akt.dienst_schreibpfad(self.p["dienst"]), {"ts": self.jetzt(), "version": ver.lese()})
 
     def pruefen(self, e):
         kanal = akt.kanal_wirksam(e)
@@ -329,12 +330,23 @@ class Dienst:
             platz = Speicher(self.zdir)
         except Exception as ex:
             sys.stderr.write("Datenspeicher nicht verfügbar: %s: %s\n" % (type(ex).__name__, ex))
-        geprueft = 0.0
+        geprueft = verbunden = 0.0
+        journal = None
+        try:                                                          # Warnungen und Fehler vom Arbeitsspeicher auf den Stick
+            from emm_journal import Auszug
+            journal = Auszug()
+            signal.signal(signal.SIGTERM, lambda *_: setattr(self, "beenden", True))
+        except Exception as ex:
+            sys.stderr.write("Journal-Auszug nicht verfügbar: %s: %s\n" % (type(ex).__name__, ex))
         while not self.beenden:
             try:
+                if journal is not None:
+                    journal.faellig()
                 if time.monotonic() - geprueft >= 30:
                     geprueft = time.monotonic()
                     lastautomatik_einschalten(self.pfade.daten)
+                if time.monotonic() - verbunden >= 5:               # ein eben eingebundenes Gerät soll nicht lange ohne Werte stehen
+                    verbunden = time.monotonic()
                     http_dienste_einschalten(self.pfade.daten)
                 if platz is not None:
                     platz.durchlauf()

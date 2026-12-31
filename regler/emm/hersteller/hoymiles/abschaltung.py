@@ -11,6 +11,7 @@ import datetime
 import json
 import os
 
+from emm.kern import speicherorte
 from emm.hersteller.hoymiles import schreibweg
 from emm.kern import einspeisung, netzleistung
 
@@ -47,7 +48,7 @@ def _speichere(daten, d):
     os.makedirs(os.path.dirname(pfad), exist_ok=True)
     with open(pfad + ".tmp", "w", encoding="utf-8") as f:
         json.dump(d, f)
-    os.replace(pfad + ".tmp", pfad)
+    speicherorte.ersetze(pfad + ".tmp", pfad)
 
 
 def _kann_nicht(k, s, g, zugang, t):

@@ -9,7 +9,7 @@ import re
 import threading
 import time
 
-from emm.kern import treiberregister, zugaenge
+from emm.kern import speicherorte, treiberregister, zugaenge
 
 ANBIETER = {"anker": "Anker SOLIX"}
 ZUGANG = "cloud:anker"
@@ -40,7 +40,23 @@ def _schreibe(pfad, d):
     tmp = "%s.%d.tmp" % (pfad, os.getpid())
     with open(tmp, "w", encoding="utf-8") as f:
         json.dump(d, f, ensure_ascii=False, indent=1)
-    os.replace(tmp, pfad)
+    speicherorte.ersetze(tmp, pfad)
+
+
+def _werte_ram(daten):
+    return os.path.join(speicherorte.STATUS_RAM, "cloud_anker.json") if speicherorte.ist_standard(daten) and os.path.isdir(speicherorte.STATUS_RAM) else None
+
+
+def _werte_pfad(daten):
+    """Die zuletzt gelesenen Werte: die neuere der Kopien im Arbeitsspeicher und auf der Karte."""
+    karte, ram = _datei(daten, "cloud", "anker.json"), _werte_ram(daten)
+    return speicherorte.neuere(ram, karte) if ram else karte
+
+
+def _werte_schreiben(daten, stand):
+    def kern(d):
+        return sorted((sn, g.get("name"), g.get("modell"), g.get("art"), g.get("pv_eingaenge"), g.get("kapazitaet_kwh")) for sn, g in (d.get("geraete") or {}).items())
+    speicherorte.merken(_werte_ram(daten), _datei(daten, "cloud", "anker.json"), stand, kern=kern, ensure_ascii=False)
 
 
 def konto(daten):
@@ -91,20 +107,26 @@ def anbinden(daten, anbieter, email, passwort, land, jetzt=time.time, **kw):
         raise CloudKontoFehler(str(e))
     if not geraete:
         raise CloudKontoFehler("Die Anlage wurde gefunden, aber kein Gerät darin")
+    try:
+        namen = c.geraetenamen()
+    except cloud.CloudFehler:
+        namen = {}                                              # freigegebenes Konto: dann bleiben die Modellnamen
+    for sn, g in geraete.items():
+        if namen.get(sn):
+            g["name"] = namen[sn]
     zugaenge.setzen(ZUGANG, email, passwort, zugaenge.pfad_fuer(daten))
     d = _lies(_datei(daten, "konfig", "cloud.json"))
     d["anker"] = {"email": email, "land": land, "anlagen": anlagen}
     _schreibe(_datei(daten, "konfig", "cloud.json"), d)
-    _schreibe(_datei(daten, "cloud", "anker.json"), {"ts": round(jetzt(), 3), "geraete": geraete, "fehler": None})
+    _werte_schreiben(daten, {"ts": round(jetzt(), 3), "geraete": geraete, "fehler": None})
     return list(geraete.values())
 
 
 def werte(daten, max_alter=MAX_ALTER_S, jetzt=time.time, **kw):
     """{"ts": Zeit der letzten erfolgreichen Abfrage, "geraete": {Seriennummer: Werte}, "fehler": Text oder None}. Fragt die Cloud nur, wenn die Werte älter
     als `max_alter` sind; auch nach einem Fehler erst wieder nach dieser Zeit."""
-    pfad = _datei(daten, "cloud", "anker.json")
     with _lock:
-        stand = _lies(pfad)
+        stand = _lies(_werte_pfad(daten))
         k = konto(daten)
         if k is None:
             return {"ts": None, "geraete": {}, "fehler": "Keine Cloud angebunden"}
@@ -120,19 +142,19 @@ def werte(daten, max_alter=MAX_ALTER_S, jetzt=time.time, **kw):
             stand = dict(stand, fehler=str(e), versuch=round(jetzt(), 3))
             stand.setdefault("ts", None)
             stand.setdefault("geraete", {})
-        _schreibe(pfad, stand)
+        _werte_schreiben(daten, stand)
         return stand
 
 
 def kapazitaeten(daten):
     """{Geräteschlüssel: kWh} der Speicher aus den zuletzt gelesenen Werten; fragt die Cloud nicht."""
-    geraete = _lies(_datei(daten, "cloud", "anker.json")).get("geraete") or {}
+    geraete = _lies(_werte_pfad(daten)).get("geraete") or {}
     return {"%s:%s" % (ZUGANG, sn): g["kapazitaet_kwh"] for sn, g in geraete.items() if isinstance(g, dict) and g.get("kapazitaet_kwh")}
 
 
 def entladegrenzen(daten):
     """{Geräteschlüssel: Ladestand in %, bis zu dem entladen wird} aus den zuletzt gelesenen Werten; Speicher ohne Angabe fehlen. Fragt die Cloud nicht."""
-    geraete = _lies(_datei(daten, "cloud", "anker.json")).get("geraete") or {}
+    geraete = _lies(_werte_pfad(daten)).get("geraete") or {}
     return {"%s:%s" % (ZUGANG, sn): g["entlade_min_soc"] for sn, g in geraete.items() if isinstance(g, dict) and g.get("entlade_min_soc")}
 
 
@@ -142,6 +164,6 @@ def trennen(daten):
     d.pop("anker", None)
     _schreibe(_datei(daten, "konfig", "cloud.json"), d)
     zugaenge.loeschen(ZUGANG, zugaenge.pfad_fuer(daten))
-    for p in (_datei(daten, "zugaenge", "anker_sitzung.json"), _datei(daten, "cloud", "anker.json")):
-        if os.path.exists(p):
+    for p in (_datei(daten, "zugaenge", "anker_sitzung.json"), _datei(daten, "cloud", "anker.json"), _werte_ram(daten)):
+        if p and os.path.exists(p):
             os.remove(p)

@@ -4,6 +4,7 @@ import os
 import sys
 import tempfile
 import unittest
+import shutil
 
 HIER = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HIER)
@@ -299,6 +300,38 @@ class AlteEinstellungen(unittest.TestCase):
     def test_gueltigkeit_der_neuen_felder(self):
         k, fehler = K.zusammenfuehren(K.vorgaben(), {"sd": {"min_frei_mb": 1}, "lan": {"schritt1_s": 100, "schritt2_s": 50}, "daten2": {"pfad": "../x"}})
         self.assertEqual(len(fehler), 3)
+
+
+class Schreibprobe(unittest.TestCase):
+    """Die Karte wird nur stündlich zur Probe beschrieben, „nur lesbar“ fällt trotzdem sofort auf."""
+
+    def test_stuendlich_und_nur_lesbar_sofort(self):
+        d = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, d, True)
+        befehle, zustand = [], {"t": 1000.0, "opts": "rw,noatime", "ok": True}
+
+        class S(W.System):
+            def uhr(self):
+                return zustand["t"]
+
+            def ausfuehren(self, cmd, timeout=60):
+                befehle.append(cmd)
+                return zustand["ok"]
+
+            def _aus(self, cmd, timeout=10):
+                return zustand["opts"] if cmd[0] == "findmnt" else "1\n"
+
+        s = S()
+        for _ in range(3):
+            self.assertEqual(s.sd_pruefen(d, 0), ("", ""))
+            zustand["t"] += 30
+        self.assertEqual(len(befehle), 1)
+        zustand["opts"] = "ro,noatime"
+        self.assertIn("nur lesbar", s.sd_pruefen(d, 0)[0])
+        zustand.update(opts="rw", t=zustand["t"] + 3600, ok=False)
+        self.assertEqual(s.sd_pruefen(d, 0)[0], "Schreibtest fehlgeschlagen")
+        zustand["t"] += 30                                   # nach einem Fehler nicht erst in einer Stunde wieder
+        self.assertEqual(s.sd_pruefen(d, 0)[0], "Schreibtest fehlgeschlagen")
 
 
 class Fstab(unittest.TestCase):
