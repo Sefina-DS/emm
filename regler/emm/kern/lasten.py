@@ -363,7 +363,7 @@ def gruppe_zuweisen(daten, schluessel, gruppe):
         raise LastenFehler("Ungültige Anfrage")
     d = lade(daten)
     if g is not None and any(x["name"].lower() == g.lower() for x in d["lasten"] if x["schluessel"] not in schluessel):
-        raise LastenFehler("Der Gruppenname ist schon der Name einer Last")
+        raise LastenFehler("Der Name des Verbunds ist schon der Name einer Last")
     for k in schluessel:
         last = next((x for x in d["lasten"] if x["schluessel"] == k), None)
         if last is None:
@@ -380,9 +380,9 @@ def gruppe_umbenennen(daten, alt, neu):
     d = lade(daten)
     treffer = [x for x in d["lasten"] if x.get("gruppe") == alt]
     if not treffer:
-        raise LastenFehler("Gruppe nicht gefunden")
+        raise LastenFehler("Verbund nicht gefunden")
     if any(x["name"].lower() == n.lower() for x in d["lasten"]):
-        raise LastenFehler("Der Gruppenname ist schon der Name einer Last")
+        raise LastenFehler("Der Name des Verbunds ist schon der Name einer Last")
     for x in treffer:
         x["gruppe"] = n
     _speichere(daten, d)

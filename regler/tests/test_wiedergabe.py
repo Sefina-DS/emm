@@ -283,7 +283,7 @@ class TagesLeserTests(unittest.TestCase):
         with open(self.pfad, "a") as f:
             f.writelines(_probe_zeilen(40)[:2])                    # nur Block 0 und 0x14, 0x40 fehlt noch
         v = w.lade_tag(self.d, TAG)
-        self.assertEqual(len(v.hybrid), 4)
+        self.assertEqual(len(v.hybrid), 5)                          # die angefangene Runde gilt mit den übrigen Werten der vorigen
         self.assertTrue(all(m.erreichbar and m.soc == 50 for _, m in v.hybrid))
         with open(self.pfad, "a") as f:
             f.writelines(_probe_zeilen(40)[2:])                    # Rest der Runde kommt: jetzt zählt sie

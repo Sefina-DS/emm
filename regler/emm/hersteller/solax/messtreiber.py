@@ -52,7 +52,8 @@ class SolaxTreiber(ProfilTreiber):
 
 
 def _akku_da(regs):
-    return regs[3] == 1 and regs[0] > 0 and regs[8] > 0
+    """BMS verbunden und Ladestand > 0. Die Spannung zählt nicht: ein am Mindest-Ladestand ruhender Akku meldet 0 V und ist trotzdem da."""
+    return regs[3] == 1 and regs[8] > 0
 
 
 def _akku_werte(regs):

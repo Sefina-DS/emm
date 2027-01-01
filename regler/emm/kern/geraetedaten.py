@@ -110,7 +110,7 @@ def aus_aufzeichnung(daten, art, jetzt=None, mit_serie=False, tief=False):
                 if art == "hybrid":
                     akku = letzte_regs(daten, art, 4, 0x14, 9, jetzt=jetzt)
                     if akku:
-                        erg["akku_vorhanden"] = bool(akku[3] == 1 and akku[0] > 0 and akku[8] > 0)
+                        erg["akku_vorhanden"] = bool(akku[3] == 1 and akku[8] > 0)        # 0 V: der Akku ruht
                         erg["soc"] = akku[8]
                 return erg
     return None

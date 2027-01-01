@@ -93,7 +93,7 @@ a.knopf { background: var(--karte); color: var(--haus); border: 1px solid var(--
 <div class="seite">
   <header><div class="kopfmarke"><a href="/" aria-label="EMM, zur Übersicht" title="EMM"><img src="/icon-192.png" width="44" height="44" alt="EMM"></a><h1>Einstellungen</h1></div></header>
   <nav class="menue" aria-label="Menü"><a href="/">Übersicht</a><a href="/geraete">Geräte</a><a href="/netzbetreiber">Netzbetreiber</a><a href="/informationen">Informationen</a><a href="/einstellungen" class="aktiv">Einstellungen</a></nav>
-  <nav class="unter" aria-label="Einstellungen"><button type="button" id="reiter-anlage" class="aktiv">Anlage</button><button type="button" id="reiter-geraete">Geräte</button><button type="button" id="reiter-lasten">Lasten</button><button type="button" id="reiter-regler">Regler</button><button type="button" id="reiter-system">System</button></nav>
+  <nav class="unter" aria-label="Einstellungen"><button type="button" id="reiter-anlage" class="aktiv">Anlage</button><button type="button" id="reiter-geraete">Geräte</button><button type="button" id="reiter-lasten">Lasten</button><button type="button" id="reiter-gruppen">Gruppen</button><button type="button" id="reiter-regler">Regler</button><button type="button" id="reiter-system">System</button></nav>
   <nav class="unter zweit" id="sys-unter" aria-label="System" style="display:none"><button type="button" id="reiter-stammdaten">Diese Anlage</button><button type="button" id="reiter-netzwerk">Netzwerk</button><button type="button" id="reiter-speicher">Speicher</button><button type="button" id="reiter-anmeldung">Anmeldung</button><button type="button" id="reiter-darst">Darstellung</button><button type="button" id="reiter-fernzugang">Fernzugang</button><button type="button" id="reiter-sicherung">Sicherung</button><button type="button" id="reiter-aktualisierung">Aktualisierung</button></nav>
   <section class="karte" id="sys-allgemein" aria-label="Neustarts" style="display:none"><div data-fehler="allgemein" data-knopf="Fehlerbehandlung: Neustarts"></div><div id="w-kopf" class="leise"></div></section>
 
@@ -175,6 +175,21 @@ a.knopf { background: var(--karte); color: var(--haus); border: 1px solid var(--
     <div id="gf-inhalt"></div>
   </dialog>
 
+</div>
+
+<div id="panel-gruppen" style="display:none">
+  <section class="karte" aria-label="Gruppen">
+    <h2>Gruppen</h2>
+    <label><input id="gr-an" type="checkbox"> Gruppen verwenden</label>
+    <p class="leise">Gebäude, Wohnungen oder Bereiche: Erzeuger, Akkus, Lasten und Zähler zusammenfassen. Jedes Gerät gehört in höchstens eine Gruppe. Die erste Gruppe ist dein Haus am Netzzähler: Ihr gehört alles, was in keiner anderen Gruppe ist. Die Übersicht zeigt je Gruppe eine Kugel, die Statistik kennt sie noch nicht.</p>
+    <div id="gr-neu" class="zeile" hidden>
+      <div class="feld"><label for="gr-name">Neue Gruppe</label><input id="gr-name" type="text" maxlength="40" placeholder="Werkstatt"></div>
+      <div class="feld"><label for="gr-symbol">Symbol</label><select id="gr-symbol"></select></div>
+      <div><button id="gr-anlegen" class="haupt" type="button">Anlegen</button></div>
+    </div>
+    <p id="gr-meldung" class="fehler-text"></p>
+  </section>
+  <div id="gr-liste"></div>
 </div>
 
 <div id="panel-stammdaten" style="display:none">
@@ -411,7 +426,7 @@ a.knopf { background: var(--karte); color: var(--haus); border: 1px solid var(--
 
   <section class="karte" aria-label="Reihenfolge der Lasten">
     <h2>Reihenfolge (Priorität)</h2>
-    <p class="leise">Die Lastautomatik schaltet von oben nach unten zu, so viel Ertrag übrig ist, und bei Netzbezug von unten nach oben ab. Gilt für jede einzelne Last, auch innerhalb einer Gruppe.</p>
+    <p class="leise">Die Lastautomatik schaltet von oben nach unten zu, so viel Ertrag übrig ist, und bei Netzbezug von unten nach oben ab. Gilt für jede einzelne Last, auch innerhalb eines Verbunds.</p>
     <div id="l-prio"></div>
   </section>
 
@@ -1634,7 +1649,7 @@ a.knopf { background: var(--karte); color: var(--haus); border: 1px solid var(--
   var SYSTEM = ["stammdaten", "netzwerk", "speicher", "anmeldung", "darst", "fernzugang", "sicherung", "aktualisierung"], sysZuletzt = "stammdaten";
   function reiter(name) {
     if (name === "system") name = sysZuletzt;
-    var alle = ["anlage", "geraete", "lasten", "regler"].concat(SYSTEM);
+    var alle = ["anlage", "geraete", "lasten", "gruppen", "regler"].concat(SYSTEM);
     if (alle.indexOf(name) < 0) name = name === "watchdog" ? "netzwerk" : "anlage";
     var sys = SYSTEM.indexOf(name) >= 0;
     if (sys) sysZuletzt = name;
@@ -1654,7 +1669,100 @@ a.knopf { background: var(--karte); color: var(--haus); border: 1px solid var(--
     if (name === "regler") rLaden();
     if (name === "fernzugang") fLaden();
     if (name === "stammdaten") stLaden();
+    if (name === "gruppen") grApi();
   }
+  // ---- Gruppen ----
+  var GR_SYMBOLE = { haus: "Haus", wohnung: "Wohnung", werkstatt: "Werkstatt", garage: "Garage", garten: "Garten", buero: "Büro", stall: "Stall", stern: "Sonstiges" };
+  var GR_ARTEN = [["wr", "Erzeuger und Wechselrichter"], ["akku", "Akkus"], ["last", "Lasten"], ["zaehler", "Zähler"]];
+  function grWahl(werte, wert) {
+    var s = el("select");
+    werte.forEach(function (w) { var o = el("option", w[1]); o.value = w[0]; s.appendChild(o); });
+    s.value = wert; return s;
+  }
+  function grApi(anfrage) {
+    return api("/api/gruppen", anfrage).then(function (d) {
+      var m = document.getElementById("gr-meldung");
+      m.textContent = d.fehler || "";
+      if (d.fehler) return anfrage ? api("/api/gruppen").then(function (x) { if (!x.fehler) grZeigen(x); return false; }) : false;
+      grZeigen(d); return true;
+    });
+  }
+  function grHaus(d, box) {                      // die erste Gruppe: das eigene Haus, mit allem, was nirgends sonst ist
+    var k = el("section", undefined, "karte"), z = el("div", undefined, "zeile");
+    var nf = feld("Name", d.haus.name, "text", { maxlength: 40 });
+    var sf = el("div", undefined, "feld"); sf.appendChild(el("label", "Symbol"));
+    var s = grWahl(d.symbole.map(function (x) { return [x, GR_SYMBOLE[x] || x]; }), d.haus.symbol); sf.appendChild(s);
+    z.appendChild(nf); z.appendChild(sf); k.appendChild(z);
+    k.appendChild(el("p", "Hängt direkt am Netzzähler deiner Anlage. Um ein Gerät zu verschieben, hake es in der anderen Gruppe an.", "leise"));
+    nf.input.onchange = function () { grApi({ aktion: "speichern", id: "haus", name: nf.input.value }); };
+    s.onchange = function () { grApi({ aktion: "speichern", id: "haus", symbol: s.value }); };
+    var namen = {}; d.liste.forEach(function (g) { namen[g.id] = g.name; });
+    var gruppenzaehler = d.liste.map(function (g) { return "zaehler:" + g.zaehler; });
+    GR_ARTEN.forEach(function (a) {
+      var dabei = d.moeglich.filter(function (m) { return m.art === a[0] && gruppenzaehler.indexOf(m.kennung) < 0; });
+      if (!dabei.length) return;
+      k.appendChild(el("h3", a[1]));
+      dabei.forEach(function (m) {
+        var l = el("label"), c = el("input"), wo = d.mitglieder[m.kennung]; c.type = "checkbox"; c.checked = !wo; c.disabled = !wo;
+        l.style.display = "block"; l.appendChild(c); l.appendChild(document.createTextNode(" " + m.name + (wo ? " (jetzt in " + namen[wo] + ")" : "")));
+        c.onchange = function () { grApi({ aktion: "zuordnen", kennung: m.kennung, id: null }); };
+        k.appendChild(l);
+      });
+    });
+    box.appendChild(k);
+  }
+  function grZeigen(d) {
+    document.getElementById("gr-an").checked = d.an;
+    document.getElementById("gr-neu").hidden = !d.an;
+    var sym = document.getElementById("gr-symbol");
+    if (!sym.options.length) d.symbole.forEach(function (x) { var o = el("option", GR_SYMBOLE[x] || x); o.value = x; sym.appendChild(o); });
+    var box = document.getElementById("gr-liste"); box.textContent = "";
+    if (!d.an) return;
+    var namen = { haus: d.haus.name }; d.liste.forEach(function (g) { namen[g.id] = g.name; });
+    grHaus(d, box);
+    d.liste.forEach(function (g) {
+      var k = el("section", undefined, "karte"), z = el("div", undefined, "zeile");
+      var nf = feld("Name", g.name, "text", { maxlength: 40 });
+      var sf = el("div", undefined, "feld"); sf.appendChild(el("label", "Symbol"));
+      var s = grWahl(d.symbole.map(function (x) { return [x, GR_SYMBOLE[x] || x]; }), g.symbol); sf.appendChild(s);
+      var zf = el("div", undefined, "feld"); zf.appendChild(el("label", "Zähler der Gruppe"));
+      var zw = grWahl([["", "keiner"]].concat(d.zaehler.map(function (x) { return [x.quelle, x.name]; })), g.zaehler || ""); zf.appendChild(zw);
+      [nf, sf, zf].forEach(function (x) { z.appendChild(x); }); k.appendChild(z);
+      var hf = el("div", undefined, "feld"); hf.appendChild(el("label", "Hängt an"));
+      var unter = function (x) { for (var y = x, n = 0; y && n < 40; n++, y = d.liste.find(function (z) { return z.id === y["in"]; })) if (y.id === g.id) return true; return false; };
+      var ha = grWahl([["", d.haus.name + " (hinter meinem Netzzähler)"]].concat(d.liste.filter(function (x) { return !unter(x); }).map(function (x) { return [x.id, "Gruppe " + x.name + " (Untergruppe)"]; }),
+        [["eigen", "eigenem Netzzähler"]]), g["in"] || (g.hinter_netzzaehler ? "" : "eigen"));
+      hf.appendChild(ha); z.appendChild(hf);
+      zf.firstChild.textContent = !g["in"] && !g.hinter_netzzaehler ? "Netzzähler der Gruppe" : "Hauszähler der Gruppe";
+      var aendere = function (was) { was.aktion = "speichern"; was.id = g.id; grApi(was); };
+      nf.input.onchange = function () { aendere({ name: nf.input.value }); };
+      s.onchange = function () { aendere({ symbol: s.value }); };
+      zw.onchange = function () { aendere({ zaehler: zw.value }); };
+      ha.onchange = function () { aendere({ haengt_an: ha.value }); };
+      GR_ARTEN.forEach(function (a) {
+        var dabei = d.moeglich.filter(function (m) { return m.art === a[0] && !(m.art === "zaehler" && "zaehler:" + g.zaehler === m.kennung); });
+        if (!dabei.length) return;
+        k.appendChild(el("h3", a[1]));
+        dabei.forEach(function (m) {
+          var l = el("label"), c = el("input"); c.type = "checkbox"; c.checked = d.mitglieder[m.kennung] === g.id;
+          var wo = d.mitglieder[m.kennung];
+          l.style.display = "block"; l.appendChild(c); l.appendChild(document.createTextNode(" " + m.name + (wo === g.id ? "" : " (jetzt in " + namen[wo || "haus"] + ")")));
+          c.onchange = function () { grApi({ aktion: "zuordnen", kennung: m.kennung, id: c.checked ? g.id : null }); };
+          k.appendChild(l);
+        });
+      });
+      var w = el("button", "Gruppe löschen"); w.type = "button";
+      w.onclick = function () { if (confirm("Gruppe „" + g.name + "“ löschen? Die Geräte bleiben, sie sind danach in keiner Gruppe.")) grApi({ aktion: "loeschen", id: g.id }); };
+      var p = el("p"); p.appendChild(w); k.appendChild(p);
+      box.appendChild(k);
+    });
+  }
+  document.getElementById("gr-an").onchange = function () { grApi({ aktion: "an", an: this.checked }); };
+  document.getElementById("gr-anlegen").onclick = function () {
+    var n = document.getElementById("gr-name");
+    grApi({ aktion: "anlegen", name: n.value, symbol: document.getElementById("gr-symbol").value }).then(function (ok) { if (ok) n.value = ""; });
+  };
+  document.getElementById("reiter-gruppen").onclick = function () { reiter("gruppen"); };
   // ---- Diese Anlage ----
   var ST = ["anlage", "name", "strasse", "ort", "zaehlernummer", "marktlokation"];
   function stLaden() {
@@ -2399,7 +2507,7 @@ a.knopf { background: var(--karte); color: var(--haus); border: 1px solid var(--
     }
     reihe.forEach(function (l, i) {
       var z = el("div", undefined, "zeile");
-      z.appendChild(el("span", (i + 1) + ". " + l.name + (l.nennleistung_w ? " (" + l.nennleistung_w + " W)" : "") + (l.gruppe ? " · Gruppe " + l.gruppe : "")));
+      z.appendChild(el("span", (i + 1) + ". " + l.name + (l.nennleistung_w ? " (" + l.nennleistung_w + " W)" : "") + (l.gruppe ? " · Verbund " + l.gruppe : "")));
       z.appendChild(document.createTextNode(" "));
       var hoch = el("button", "▲"); hoch.type = "button"; hoch.disabled = i === 0; hoch.title = "früher einschalten"; hoch.onclick = function () { verschiebe(i, -1); };
       var runter = el("button", "▼"); runter.type = "button"; runter.disabled = i === reihe.length - 1; runter.title = "später einschalten"; runter.onclick = function () { verschiebe(i, 1); };
@@ -2414,7 +2522,7 @@ a.knopf { background: var(--karte); color: var(--haus); border: 1px solid var(--
     lasten.forEach(function (l) {
       var z = el("div", undefined, "last-e");
       var n = el("div"); n.appendChild(el("div", l.name, "name"));
-      n.appendChild(el("div", l.schluessel + " · " + l.ip + (l.gruppe ? " · Gruppe " + l.gruppe : ""), "leise")); z.appendChild(n);
+      n.appendChild(el("div", l.schluessel + " · " + l.ip + (l.gruppe ? " · Verbund " + l.gruppe : ""), "leise")); z.appendChild(n);
       var st = el("div");
       st.appendChild(el("span", undefined, "punkt " + (!l.erreichbar ? "fehler" : (l.an ? "an" : ""))));
       st.appendChild(document.createTextNode(!l.erreichbar ? "nicht erreichbar" : (l.an ? "an" : "aus")));
@@ -2447,22 +2555,22 @@ a.knopf { background: var(--karte); color: var(--haus); border: 1px solid var(--
   }
   function lGruppenWahl(l) {
     var wrap = el("div", undefined, "gruppenwahl");
-    wrap.appendChild(el("label", "Gruppe", "leise"));
+    wrap.appendChild(el("label", "Verbund", "leise"));
     var sel = el("select");
     var namen = []; lLetzte.forEach(function (x) { if (x.gruppe && namen.indexOf(x.gruppe) < 0) namen.push(x.gruppe); });
     var o0 = el("option", "keine (einzelnes Gerät)"); o0.value = ""; sel.appendChild(o0);
     namen.forEach(function (n) { var o = el("option", n); o.value = n; sel.appendChild(o); });
-    var on = el("option", "Neue Gruppe …"); on.value = "\u0000neu"; sel.appendChild(on);
+    var on = el("option", "Neuer Verbund …"); on.value = "\u0000neu"; sel.appendChild(on);
     sel.value = l.gruppe || "";
     sel.onchange = function () {
       var g = sel.value;
-      if (g === "\u0000neu") { g = prompt("Name der neuen Gruppe (zum Beispiel der Name des Geräts, zu dem die Stufen gehören)"); if (!g) { sel.value = l.gruppe || ""; return; } }
+      if (g === "\u0000neu") { g = prompt("Name des neuen Verbunds (zum Beispiel der Name des Geräts, zu dem die Stufen gehören)"); if (!g) { sel.value = l.gruppe || ""; return; } }
       lApi("/api/lasten/gruppe", { schluessel: [l.schluessel], gruppe: g }).then(function (r) { if (r.fehler) lMeldung(r.fehler); else lMeldung(""); lLaden(); });
     };
     wrap.appendChild(sel);
     if (l.gruppe) {
-      var br = el("button", "Gruppe umbenennen"); br.type = "button";
-      br.onclick = function () { var nn = prompt("Neuer Gruppenname", l.gruppe); if (nn) lApi("/api/lasten/gruppe_umbenennen", { alt: l.gruppe, neu: nn }).then(function (r) { if (r.fehler) lMeldung(r.fehler); else lMeldung(""); lLaden(); }); };
+      var br = el("button", "Verbund umbenennen"); br.type = "button";
+      br.onclick = function () { var nn = prompt("Neuer Name des Verbunds", l.gruppe); if (nn) lApi("/api/lasten/gruppe_umbenennen", { alt: l.gruppe, neu: nn }).then(function (r) { if (r.fehler) lMeldung(r.fehler); else lMeldung(""); lLaden(); }); };
       wrap.appendChild(br);
     }
     return wrap;
@@ -2475,7 +2583,7 @@ a.knopf { background: var(--karte); color: var(--haus); border: 1px solid var(--
   setInterval(function () { if (document.getElementById("panel-lasten").style.display !== "none" || document.getElementById("panel-geraete").style.display !== "none") lLaden(); }, 2500);
   var gemerkt = "anlage";
   try { gemerkt = localStorage.getItem("einstellungen-reiter") || "anlage"; } catch (e) { }
-  reiter(location.hash === "#system" ? "system" : location.hash === "#aktualisierung" ? "aktualisierung" : location.hash === "#geraete" ? "geraete" : location.hash === "#lasten" ? "lasten" : location.hash === "#regler" ? "regler" : location.hash === "#fernzugang" ? "fernzugang" : gemerkt === "stammdaten" || gemerkt === "geraete" || gemerkt === "lasten" || gemerkt === "darst" || gemerkt === "watchdog" || gemerkt === "sicherung" || gemerkt === "aktualisierung" || gemerkt === "regler" || gemerkt === "fernzugang" ? gemerkt : "anlage");
+  reiter(location.hash === "#system" ? "system" : location.hash === "#aktualisierung" ? "aktualisierung" : location.hash === "#geraete" ? "geraete" : location.hash === "#lasten" ? "lasten" : location.hash === "#regler" ? "regler" : location.hash === "#fernzugang" ? "fernzugang" : gemerkt === "stammdaten" || gemerkt === "geraete" || gemerkt === "lasten" || gemerkt === "gruppen" || gemerkt === "darst" || gemerkt === "watchdog" || gemerkt === "sicherung" || gemerkt === "aktualisierung" || gemerkt === "regler" || gemerkt === "fernzugang" ? gemerkt : "anlage");
 </script>
 <script src="/leiste.js"></script>
 </body>

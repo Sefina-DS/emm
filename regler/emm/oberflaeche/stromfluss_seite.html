@@ -39,6 +39,20 @@ svg.f{position:absolute;inset:0;width:1000px;height:425px}
 #bereiche[hidden]{display:none}
 #bereiche .n{position:static;width:150px;margin:0}
 #bereiche .v{font-size:22px}
+#rahmen[hidden],#baum[hidden],#gruppenwahl[hidden]{display:none}
+#gruppenwahl{margin-top:18px}
+#baum{border:1px solid var(--linie);border-radius:14px;background:#0b1322;overflow:auto}
+#baum svg{display:block;width:100%;margin:0 auto}
+#baum .bl{fill:none;stroke-width:2;opacity:.4}
+#baum .bl.fliesst{opacity:1;stroke-dasharray:3 11;stroke-linecap:round;stroke-width:4;animation:fluss 1.2s linear infinite}
+#baum .bl.rueck{animation-direction:reverse}
+@keyframes fluss{to{stroke-dashoffset:-14}}
+@media (prefers-reduced-motion:reduce){#baum .bl.fliesst{animation:none}}
+#baum .bk circle{fill:#101a2e;stroke-width:2}
+#baum .bk svg{fill:none;stroke-width:2;stroke-linecap:round;stroke-linejoin:round;overflow:visible;width:auto}
+#baum .bk text{text-anchor:middle}
+#baum .bw{fill:#e8edf7;font-size:15px;font-weight:600}
+#baum .bn{fill:#8c99a8;font-size:13px}
 .abschnitt{font-size:1rem;margin:18px 2px 8px;font-weight:650}
 .abschnitt .leise{font-weight:400;font-size:.85rem;color:var(--leise);margin-left:6px}
 .kacheln{display:grid;grid-template-columns:repeat(4,1fr);gap:12px}
@@ -126,7 +140,7 @@ dialog.fenster::backdrop{background:rgba(3,6,12,.65)}
   </div>
   <div class="n g" id="nH" style="left:500px;top:110px;--c:#e8edf7;--g:rgba(232,237,247,.18)">
    <div class="c"><svg viewBox="0 0 40 40"><path d="M5 20L20 7l15 13"/><path d="M9 17v16h22V17"/><path d="M17 33V24h6v9"/></svg></div>
-   <div class="v" id="vH">–</div><div class="t">Haus</div>
+   <div class="v" id="vH">–</div><div class="t" id="tH">Haus</div>
   </div>
   <div class="n klick" id="nA" role="button" tabindex="0" aria-haspopup="dialog" aria-label="Akku: Details anzeigen" style="left:200px;top:220px;--c:#4da3ff;--g:rgba(77,163,255,.35)">
    <div class="c"><svg viewBox="0 0 40 40"><rect x="7" y="13" width="24" height="15" rx="3"/><path d="M33 18v5"/><path d="M13 17v7M18 17v7"/></svg><span class="warn" role="img" aria-label="Achtung, Problem beim Akku">!</span><span class="pflege" id="ap-zeichen" role="img" hidden></span></div>
@@ -138,6 +152,7 @@ dialog.fenster::backdrop{background:rgba(3,6,12,.65)}
    <div class="v" id="vL">–</div><div class="t">Dynamische Lasten</div>
   </div>
   </div></div>
+  <div id="baum" hidden></div>
   <div id="bereiche" hidden></div>
 
   <dialog class="fenster" id="solar-dlg" aria-labelledby="solar-titel">
@@ -153,6 +168,12 @@ dialog.fenster::backdrop{background:rgba(3,6,12,.65)}
     <div class="fuss" id="akku-fuss"></div>
   </dialog>
 
+  <dialog class="fenster" id="gruppe-dlg" aria-labelledby="gruppe-titel">
+    <div class="kopf"><div><h2 id="gruppe-titel">Gruppe</h2><div class="sum" id="gruppe-sum"></div></div><button class="zu" id="gruppe-zu" aria-label="Schließen">×</button></div>
+    <div class="liste" id="gruppe-liste"></div>
+    <div class="fuss" id="gruppe-fuss"></div>
+  </dialog>
+
   <dialog class="fenster" id="netz-dlg" aria-labelledby="netz-titel">
     <div class="kopf"><div><h2 id="netz-titel">Netz</h2><div class="sum" id="netz-sum"></div></div><button class="zu" id="netz-zu" aria-label="Schließen">×</button></div>
     <div class="liste" id="netz-liste"></div>
@@ -165,6 +186,7 @@ dialog.fenster::backdrop{background:rgba(3,6,12,.65)}
     <div class="fuss" id="last-fuss"></div>
   </dialog>
 
+  <div class="chips" id="gruppenwahl" role="group" aria-label="Werte welcher Gruppe" hidden></div>
   <h2 class="abschnitt">Heute bisher <span class="leise" id="tag-stand"></span></h2>
   <section class="kacheln" aria-label="Tagesübersicht">
     <div class="karte kachel"><div class="name"><i style="background:var(--pv)"></i>Produktion</div><div class="wert"><span id="t-prod">–</span><small>kWh</small></div></div>
@@ -247,6 +269,93 @@ function ausblenden(v) {
     $(id).hidden = weg; flusse[k].pfad.style.display = weg ? 'none' : ''; flusse[k].weg = weg;
   }
 }
+// ---------------------------------------------------------------- Mit Gruppen: ein Baum vom Netzzähler aus, wächst mit der Zahl der Häuser und Knoten
+const SYMBOL = {haus: '<path d="M5 20L20 7l15 13"/><path d="M9 17v16h22V17"/><path d="M17 33V24h6v9"/>', wohnung: '<rect x="9" y="7" width="22" height="27" rx="2"/><path d="M15 14h3M22 14h3M15 21h3M22 21h3M18 34v-6h4v6"/>',
+  werkstatt: '<path d="M25 7a8 8 0 0 0-8 11L7 28a3.5 3.5 0 0 0 5 5l10-10a8 8 0 0 0 11-8l-5 5-6-2-2-6z"/>', garage: '<path d="M6 34V16L20 8l14 8v18"/><path d="M12 34V21h16v13M12 27h16"/>',
+  garten: '<path d="M20 34V20"/><path d="M20 22c-9 0-11-7-11-12 7 0 11 4 11 12zm0 0c9 0 11-7 11-12-7 0-11 4-11 12z"/>', buero: '<rect x="7" y="14" width="26" height="19" rx="3"/><path d="M15 14V9h10v5M7 22h26"/>',
+  stall: '<path d="M6 34V18l14-10 14 10v16z"/><path d="M13 34V23h14v11M13 23l14 11M27 23L13 34"/>', stern: '<path d="M20 6l4 9 10 1-7 7 2 10-9-5-9 5 2-10-7-7 10-1z"/>',
+  netz: '<path d="M22 4L10 22h9l-2 14 13-19h-9z"/>', solar: '<circle cx="20" cy="20" r="7"/><path d="M20 4v5M20 31v5M4 20h5M31 20h5M9 9l3.5 3.5M27.5 27.5L31 31M31 9l-3.5 3.5M12.5 27.5L9 31"/>',
+  akku: '<rect x="7" y="13" width="24" height="15" rx="3"/><path d="M33 18v5"/><path d="M13 17v7M18 17v7"/>', last: '<path d="M20 5c1 7 9 9 9 18a9 9 0 0 1-18 0c0-4 2-6 4-8 0 3 2 4 3 4 1-5-1-9 2-14z"/>'};
+const gruppeD = {liste: [], id: null};
+function gruppeFenster() {
+  const x = gruppeD.liste.find(g => g.id === gruppeD.id), l = $('gruppe-liste'); l.innerHTML = '';
+  if (!x) { $('gruppe-dlg').close(); return; }
+  const w = v => v == null ? '–' : fmt(v);
+  $('gruppe-titel').textContent = x.name; $('gruppe-sum').textContent = 'alles zusammen ' + w(x.gesamt);
+  if (x.zaehler) zeileKV(l, (x.netz == null || x.netz >= 0 ? 'Bezug' : 'Einspeisung') + ' am Zähler der Gruppe', w(x.netz == null ? null : Math.abs(x.netz)));
+  if (x.hat_solar) zeileKV(l, 'Solar', w(x.solar));
+  if (x.hat_akku) zeileKV(l, 'Akku' + (x.soc == null ? '' : ' ' + Math.round(x.soc) + ' %'), w(x.akku == null ? null : Math.abs(x.akku)), x.akku == null ? '' : Math.abs(x.akku) < MIN_W ? 'ruht' : x.akku > 0 ? 'lädt' : 'entlädt');
+  for (const t of x.teile) zeileKV(l, t.name, w(t.w));
+  $('gruppe-fuss').textContent = (x.eigen ? 'Eigener Netzzähler: zählt nicht zu deiner Anlage.' : 'Wird über den Anschluss darüber versorgt und dort abgezogen.')
+    + ' Die Tageswerte und die Statistik kennen die Gruppen noch nicht.';
+}
+const FZ = {netz: '#ff7a7a', haus: '#e8edf7', gruppe: '#c9a2ff', solar: '#ffd166', akku: '#4da3ff', last: '#ff8a5c'};
+function baumZeigen(d) {
+  const box = $('baum'), gruppen = d.gruppen || [], an = gruppen.length > 0;
+  box.hidden = !an; $('rahmen').hidden = an;
+  gruppeD.liste = gruppen; if ($('gruppe-dlg').open) gruppeFenster();
+  if (!an) { passen(); return; }
+  const f = d.fluss, v = d.vorhanden || {}, wert = w => w == null ? '–' : fmt(w), fliesst = w => w != null && Math.abs(w) >= MIN_W;
+  const oeffne = g => () => { gruppeD.id = g.id; gruppeFenster(); if (!$('gruppe-dlg').open) $('gruppe-dlg').showModal(); };
+  const klick = id => () => $(id).click();
+  // Häuser: das eigene (ohne Gruppe) und je Gruppe eines; Wurzeln haben ihren eigenen Netzknoten
+  const netzText = w => w == null ? 'Netz' : w <= -MIN_W ? 'Netz · Einspeisung' : w >= MIN_W ? 'Netz · Bezug' : 'Netz';
+  const meins = {wurzel: true, name: (d.haus || {}).name || 'Haus', symbol: (d.haus || {}).symbol || 'haus', w: f.haus, farbe: FZ.haus, netz: f.netz == null ? null : -f.netz, klickNetz: klick('nK'), kinder: [], teile: []};
+  if (v.solar !== false) meins.teile.push({art: 'solar', wert: wert(f.pv), name: 'Solar', w: f.pv, klick: klick('nS')});
+  if (v.akku !== false) meins.teile.push({art: 'akku', wert: f.soc == null ? '–' : Math.round(f.soc) + ' %', w: f.akku, klick: klick('nA'),
+    name: fliesst(f.akku) ? (f.akku > 0 ? 'Akku lädt ' : 'Akku entlädt ') + fmt(Math.abs(f.akku)) : 'Akku'});
+  if (v.lasten !== false) meins.teile.push({art: 'last', wert: wert(f.lasten), name: 'Lasten', w: f.lasten, klick: klick('nL')});
+  const haeuser = {};
+  for (const g of gruppen) {
+    const h = haeuser[g.id] = {wurzel: g.eigen, name: g.name, symbol: g.symbol, w: g.w, farbe: FZ.gruppe, netz: g.netz, klick: oeffne(g), klickNetz: oeffne(g), kinder: [], teile: []};
+    if (g.hat_solar) h.teile.push({art: 'solar', wert: wert(g.solar), name: 'Solar', w: g.solar, klick: h.klick});
+    if (g.hat_akku) h.teile.push({art: 'akku', wert: g.soc == null ? '–' : Math.round(g.soc) + ' %', w: g.akku, klick: h.klick,
+      name: fliesst(g.akku) ? (g.akku > 0 ? 'Akku lädt ' : 'Akku entlädt ') + fmt(Math.abs(g.akku)) : 'Akku'});
+    if (g.hat_lasten) h.teile.push({art: 'last', wert: wert(g.lasten), name: 'Lasten', w: g.lasten, klick: h.klick});
+  }
+  const wurzeln = [meins];
+  for (const g of gruppen) { const h = haeuser[g.id]; if (g.eigen) wurzeln.push(h); else (haeuser[g.eltern] || meins).kinder.push(h); }
+  for (const b of d.bereiche || []) meins.teile.push({art: 'last', wert: wert(b.w), name: b.name, w: b.w});
+  // Anordnung: Spalte = Tiefe, jedes weitere Kind beginnt eine neue Zeile. Bäume mit eigenem Netzzähler stehen nebeneinander, auf schmalen Anzeigen untereinander.
+  const B = 320, H = 390, neben = box.parentElement.clientWidth >= 640; let spalte = 0, zeile = 0, spalten = 1, zeilen = 1;
+  const setze = (h, tiefe) => { h.x = 150 + (spalte + tiefe) * B; h.y = 190 + zeile * H; zeilen = Math.max(zeilen, zeile + 1); const ende = [spalte + tiefe + 1]; spalten = Math.max(spalten, ende[0]);
+    h.kinder.forEach((k, i) => { if (i) zeile++; setze(k, tiefe + 1); }); };
+  wurzeln.forEach((w, i) => { if (neben) { spalte = i ? spalten : 0; zeile = 0; } else if (i) zeile++; setze(w, 0); });
+  const NS = 'http://www.w3.org/2000/svg', breite = spalten * B, hoehe = zeilen * H;
+  const svg = document.createElementNS(NS, 'svg'); svg.setAttribute('viewBox', '0 0 ' + breite + ' ' + hoehe); svg.style.maxWidth = breite + 'px';
+  const el = (t, a, eltern) => { const e = document.createElementNS(NS, t); for (const k in a) e.setAttribute(k, a[k]); (eltern || svg).appendChild(e); return e; };
+  const leitung = (pfad, farbe, w, rueck) => el('path', {d: pfad, stroke: farbe, class: 'bl' + (fliesst(w) ? ' fliesst' : '') + (rueck ? ' rueck' : '')});
+  const gerade = (x1, y1, r1, x2, y2, r2) => { const L = Math.hypot(x2 - x1, y2 - y1), ux = (x2 - x1) / L, uy = (y2 - y1) / L;
+    return 'M' + (x1 + ux * r1) + ' ' + (y1 + uy * r1) + ' L' + (x2 - ux * r2) + ' ' + (y2 - uy * r2); };
+  const knoten = (x, y, r, farbe, symbol, wertText, name, klickt, oben) => {
+    const g = el('g', {class: 'bk'});
+    el('circle', {cx: x, cy: y, r: r, stroke: farbe}, g);
+    const s = el('svg', {x: x - r * .48, y: y - r * .72, width: r * .96, height: r * .72, viewBox: '0 0 40 40'}, g); s.innerHTML = SYMBOL[symbol] || SYMBOL.haus; s.style.stroke = farbe;
+    el('text', {x: x, y: y + r * .42, class: 'bw'}, g).textContent = wertText;
+    el('text', {x: x, y: oben ? y - r - 9 : y + r + 17, class: 'bn'}, g).textContent = name;
+    if (klickt) { g.setAttribute('role', 'button'); g.setAttribute('tabindex', '0'); g.setAttribute('aria-label', name + ': ' + wertText + ', Details anzeigen'); g.style.cursor = 'pointer';
+      g.addEventListener('click', klickt); g.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); klickt(); } }); }
+  };
+  const PLATZ = {solar: [-105, -62], akku: [-92, 88], last: [28, 128]};
+  const male = h => {
+    if (h.wurzel) { leitung(gerade(h.x, h.y - 128, 36, h.x, h.y, 48), FZ.netz, h.netz, h.netz != null && h.netz < 0);
+      knoten(h.x, h.y - 128, 36, FZ.netz, 'netz', wert(h.netz == null ? null : Math.abs(h.netz)), netzText(h.netz), h.klickNetz, true); }
+    let zusatz = 0;
+    for (const t of h.teile) {
+      const p = PLATZ[t.art], n = h.teile.filter(x => x.art === t.art).indexOf(t), dx = p[0] + n * 78, dy = p[1] + (n ? 12 : 0);
+      leitung(gerade(h.x, h.y, 48, h.x + dx, h.y + dy, 34), FZ[t.art], t.w, t.art === 'solar' || (t.art === 'akku' && t.w < 0));
+      knoten(h.x + dx, h.y + dy, 34, FZ[t.art], t.art, t.wert, t.name, t.klick);
+    }
+    for (const k of h.kinder) {
+      const p = k.y === h.y ? 'M' + (h.x + 48) + ' ' + h.y + ' L' + (k.x - 48) + ' ' + k.y : 'M' + (h.x + 48) + ' ' + h.y + ' H' + (h.x + 160) + ' V' + k.y + ' H' + (k.x - 48);
+      leitung(p, k.farbe, k.w);
+      male(k);
+    }
+    knoten(h.x, h.y, 48, h.farbe, h.symbol, wert(h.w), h.name, h.klick);
+  };
+  wurzeln.forEach(male);
+  box.textContent = ''; box.appendChild(svg);
+}
 function bereicheZeigen(liste) {                      // Zähler im Haus mit eigener Kugel
   const box = $('bereiche'); box.hidden = !liste.length; box.textContent = '';
   for (const b of liste) {
@@ -259,14 +368,15 @@ function bereicheZeigen(liste) {                      // Zähler im Haus mit eig
 }
 function anzeigen(d) {
   ausblenden(d.vorhanden);
-  bereicheZeigen(d.bereiche || []);
+  bereicheZeigen((d.gruppen || []).length ? [] : d.bereiche || []);
   const f = d.fluss;
   if (!f) { $('status-punkt').className = 'punkt fehler'; $('status-text').textContent = 'keine Daten'; return; }
+  const wert = w => w == null ? '–' : fmt(w);     // unbekannt ist nicht null Watt
   const pv = f.pv || 0, haus = f.haus || 0, netz = f.netz || 0, akku = f.akku || 0, last = f.lasten || 0;
-  $('vS').textContent = fmt(pv);          $('nS').classList.toggle('aus', pv < MIN_W);
-  $('vH').textContent = fmt(haus);
-  $('vL').textContent = fmt(last);        $('nL').classList.toggle('aus', last < MIN_W);
-  $('vK').textContent = fmt(netz);        // negativ = Bezug, positiv = Einspeisung
+  $('vS').textContent = wert(f.pv);          $('nS').classList.toggle('aus', pv < MIN_W);
+  $('vH').textContent = wert(f.haus);
+  $('vL').textContent = wert(f.lasten);        $('nL').classList.toggle('aus', last < MIN_W);
+  $('vK').textContent = wert(f.netz);        // negativ = Bezug, positiv = Einspeisung
   if (netz <= -MIN_W) { $('tK').textContent = 'Netz · Bezug'; farbe('nK', '#ff7a7a', 'rgba(255,122,122,.3)'); flusse.k.farbe = '#ff7a7a'; flusse.k.r = 1; }
   else if (netz >= MIN_W) { $('tK').textContent = 'Netz · Einspeisung'; farbe('nK', '#5ad28a', 'rgba(90,210,138,.3)'); flusse.k.farbe = '#5ad28a'; flusse.k.r = -1; }
   else { $('tK').textContent = 'Netz'; farbe('nK', '#8fa0bd', 'rgba(143,160,189,.15)'); flusse.k.farbe = '#8fa0bd'; flusse.k.r = 1; }
@@ -282,6 +392,9 @@ function anzeigen(d) {
     const sig = punktzahl(flusse[k].w) + flusse[k].farbe + flusse[k].r;
     if (flusse[k].sig !== sig) { flusse[k].sig = sig; umbauen(k); }
   }
+  $('tH').textContent = (d.haus || {}).name || 'Haus';
+  baumZeigen(d);
+  gruppenWahl(d);
   $('status-punkt').className = 'punkt ok';
   $('status-text').textContent = 'Stand ' + new Date(d.zeit * 1000).toLocaleTimeString('de-DE', {hour: '2-digit', minute: '2-digit', second: '2-digit'});
   solar.jetzt = d; solarAktualisieren(); akkuAktualisieren();
@@ -487,6 +600,8 @@ $('netz-dlg').addEventListener('close', () => { clearInterval(netzTimer); netzTi
 $('nK').addEventListener('click', () => { const dlg = $('netz-dlg'); netzFenster(); if (!dlg.open) dlg.showModal(); netzLaden(); if (!netzTimer) netzTimer = setInterval(netzLaden, 5000); });
 $('nK').addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); $('nK').click(); } });
 $('netz-zu').addEventListener('click', () => $('netz-dlg').close());
+$('gruppe-zu').addEventListener('click', () => $('gruppe-dlg').close());
+$('gruppe-dlg').addEventListener('click', e => { if (e.target === $('gruppe-dlg')) $('gruppe-dlg').close(); });
 $('netz-dlg').addEventListener('click', e => { if (e.target === $('netz-dlg')) $('netz-dlg').close(); });
 
 // ---------------------------------------------------------------- Dynamische Lasten: Liste der Lasten (Zustand, Leistung, Tageswerte)
@@ -536,24 +651,45 @@ async function namenLaden() {                         // Gerätenamen aus den An
 
 async function laden() {
   try {
-    const r = await fetch('/api/jetzt', {cache: 'no-store'});
+    const r = await fetch('/api/jetzt?gruppen=1', {cache: 'no-store'});
     anzeigen(await r.json());
   } catch (e) { $('status-punkt').className = 'punkt fehler'; $('status-text').textContent = 'keine Verbindung'; }
+}
+// ---- Werte einer Gruppe statt der ganzen Anlage (Heute bisher und Statistik)
+let wahlGruppe = '';
+try { wahlGruppe = localStorage.getItem('emm-gruppe') || ''; } catch (e) {}
+const gruppeFrage = (zeichen) => wahlGruppe ? zeichen + 'gruppe=' + encodeURIComponent(wahlGruppe) : '';
+function gruppenWahl(d) {
+  const c = $('gruppenwahl'), liste = (d.gruppen || []).length ? [['', 'Alle'], ['haus', (d.haus || {}).name || 'Haus']].concat(d.gruppen.map(g => [g.id, g.name])) : [];
+  c.hidden = !liste.length;
+  if (wahlGruppe && !liste.some(x => x[0] === wahlGruppe)) { wahlGruppe = ''; tag(); statistik(); }      // Gruppe gelöscht oder Gruppen aus
+  const marke = JSON.stringify([liste, wahlGruppe]);
+  if (marke === gruppenWahl.marke) return;
+  gruppenWahl.marke = marke; c.textContent = '';
+  for (const [id, name] of liste) {
+    const b = document.createElement('button'); b.type = 'button'; b.textContent = name; b.className = id === wahlGruppe ? 'an' : ''; b.setAttribute('aria-pressed', id === wahlGruppe);
+    b.onclick = () => { wahlGruppe = id; try { localStorage.setItem('emm-gruppe', id); } catch (e) {} gruppenWahl(d); tag(); statistik(); };
+    c.appendChild(b);
+  }
+}
+function kacheln(s) {
+  const l = s && s.lasten && s.lasten.kwh ? s.lasten.kwh : 0, v = s ? s.haus : null;
+  const hausOhne = v == null ? null : Math.max(0, v - l), gesamt = v == null ? null : hausOhne + l;      // Verbrauch gesamt = Haus (ohne besondere Lasten) + dynamische Lasten
+  $('t-prod').textContent = kwh(s ? s.produktion : null);
+  $('t-verbr').textContent = kwh(gesamt); $('t-haus').textContent = kwh(hausOhne); $('t-last').textContent = kwh(s ? l : null);
+  $('tb-haus').style.width = gesamt > 0 ? (hausOhne / gesamt * 100) + '%' : '0'; $('tb-last').style.width = gesamt > 0 ? (l / gesamt * 100) + '%' : '0';
+  $('t-ein').textContent = kwh(s ? s.einspeisung : null);
+  $('t-bez').textContent = kwh(s ? s.bezug : null);
+  $('tag-stand').textContent = new Date().toLocaleTimeString('de-DE', {hour: '2-digit', minute: '2-digit'});
 }
 async function tag() {
   try {
     const r = await fetch('/api/tag', {cache: 'no-store'});
     const s = (await r.json()).summen;
+    if (wahlGruppe) { const w = wahlGruppe, g = (await (await fetch('/api/tag?' + gruppeFrage(''), {cache: 'no-store'})).json()).summen; if (w === wahlGruppe) kacheln(g); }
     if (!s) return;
     solar.summen = s; if ($('solar-dlg').open) solarAktualisieren(); if ($('akku-dlg').open) akkuAktualisieren(); if ($('last-dlg').open) lastFenster(); if ($('netz-dlg').open) netzFenster();
-    const l = s.lasten && s.lasten.kwh ? s.lasten.kwh : 0;
-    $('t-prod').textContent = kwh(s.produktion);
-    const hausOhne = Math.max(0, s.haus - l), gesamt = hausOhne + l;      // Verbrauch gesamt = Haus (ohne besondere Lasten) + dynamische Lasten
-    $('t-verbr').textContent = kwh(gesamt); $('t-haus').textContent = kwh(hausOhne); $('t-last').textContent = kwh(l);
-    $('tb-haus').style.width = gesamt > 0 ? (hausOhne / gesamt * 100) + '%' : '0'; $('tb-last').style.width = gesamt > 0 ? (l / gesamt * 100) + '%' : '0';
-    $('t-ein').textContent = kwh(s.einspeisung);
-    $('t-bez').textContent = kwh(s.bezug);
-    $('tag-stand').textContent = new Date().toLocaleTimeString('de-DE', {hour: '2-digit', minute: '2-digit'});
+    if (!wahlGruppe) kacheln(s);
   } catch (e) {}
 }
 // ---------------------------------------------------------------- Statistik
@@ -572,7 +708,7 @@ const kurz = s => dat(s).toLocaleDateString('de-DE', {day: 'numeric', month: 'sh
 function montag(s) { const d = dat(s); d.setDate(d.getDate() - ((d.getDay() + 6) % 7)); return iso(d); }
 function tageWerte(s) {                           // je Tag: Produktion, Verbrauch (ohne besondere Lasten), Einspeisung, Bezug in kWh
   if (!s) return null;
-  return {prod: s.produktion, haus: Math.max(0, s.haus - (s.lasten || 0)), ein: s.einspeisung, bez: s.bezug};
+  return {prod: s.produktion, haus: s.haus == null ? null : Math.max(0, s.haus - (s.lasten || 0)), ein: s.einspeisung, bez: s.bezug};
 }
 function nett(max) {                              // gerundete Obergrenze der Achse
   if (max <= 0) return 1;
@@ -585,7 +721,7 @@ function el(name, attr, text) {
   if (text != null) e.textContent = text;
   return e;
 }
-const zahl = (x, d) => x.toLocaleString('de-DE', {minimumFractionDigits: d, maximumFractionDigits: d});
+const zahl = (x, d) => x == null ? '–' : x.toLocaleString('de-DE', {minimumFractionDigits: d, maximumFractionDigits: d});
 
 function zeitraum() {                             // Beschriftung und Einträge des gewählten Zeitraums
   const r = st.ref;
@@ -599,8 +735,8 @@ function zeitraum() {                             // Beschriftung und Einträge 
   return {titel: String(y), von: y + '-01-01', bis: y + '-12-31',
     eintraege: MONATE.map((mn, i) => {
       const pre = y + '-' + String(i + 1).padStart(2, '0') + '-', ws = Object.keys(st.tage).filter(k => k.startsWith(pre)).map(k => tageWerte(st.tage[k]));
-      const s = ws.length ? {prod: 0, haus: 0, ein: 0, bez: 0} : null;
-      ws.forEach(w => { for (const k in s) s[k] += w[k]; });
+      const s = ws.length ? {prod: null, haus: null, ein: null, bez: null} : null;
+      ws.forEach(w => { for (const k in s) if (w[k] != null) s[k] += w[k]; });
       return {label: mn.slice(0, 3), w: s, tip: mn + ' ' + y + (ws.length ? ' · ' + ws.length + ' Tage mit Daten' : '')};
     })};
 }
@@ -684,8 +820,8 @@ function balken(z) {
   zeiger = {punkte: z.eintraege.map((e, i) => L + (i + .5) * bw), reichweite: bw / 2 + 1,
     inhalt: i => { const e = z.eintraege[i]; return e.w && aktiv.length ? {titel: e.tip, marke: e.label, zeilen: aktiv.map(([k, name]) => [FARBE[k], name, zahl(e.w[k], 2) + ' kWh'])} : null; }};
   zeigen();
-  const s = {prod: 0, haus: 0, ein: 0, bez: 0}; let tage = 0;
-  z.eintraege.forEach(e => { if (e.w) { tage++; for (const k in s) s[k] += e.w[k]; } });
+  const s = {prod: null, haus: null, ein: null, bez: null}; let tage = 0;
+  z.eintraege.forEach(e => { if (e.w) { tage++; for (const k in s) if (e.w[k] != null) s[k] += e.w[k]; } });
   return {s, tage};
 }
 
@@ -742,16 +878,16 @@ async function zeichnen() {
   $('periode').textContent = z.titel;
   document.querySelectorAll('#seg button').forEach(b => b.classList.toggle('an', b.dataset.m === st.modus));
   const frueh = Object.keys(st.tage).sort()[0];
-  $('stat-hinweis').textContent = (frueh ? 'Vollständige Aufzeichnung ab ' + dat(frueh).toLocaleDateString('de-DE', {day: 'numeric', month: 'long', year: 'numeric'}) + '. ' : '') + (st.rechnet ? 'Ältere Tage werden gerade berechnet.' : '');
+  $('stat-hinweis').textContent = wahlGruppe ? (st.seit ? 'Werte der Gruppe werden seit ' + new Date(st.seit * 1000).toLocaleString('de-DE', {day: 'numeric', month: 'long', year: 'numeric', hour: '2-digit', minute: '2-digit'}) + ' Uhr mitgeschrieben.' : 'Für diese Gruppe ist noch nichts aufgezeichnet.') : (frueh ? 'Vollständige Aufzeichnung ab ' + dat(frueh).toLocaleDateString('de-DE', {day: 'numeric', month: 'long', year: 'numeric'}) + '. ' : '') + (st.rechnet ? 'Ältere Tage werden gerade berechnet.' : '');
   $('vor').disabled = (st.modus === 'tag' && st.ref >= st.heute) || z.bis >= st.heute && st.modus !== 'tag';
   $('vor').style.opacity = $('vor').disabled ? .35 : 1;
   let summe = null;
-  const wahl = st.modus + '|' + st.ref;
+  const wahl = st.modus + '|' + st.ref + '|' + wahlGruppe;
   if (wahl !== zeichnen.wahl) { zeichnen.wahl = wahl; zeiger = null; zeigerAus(); }        // anderer Zeitraum: altes Feld weg
   if (st.modus === 'tag') {
     try {
-      const k = await (await fetch('/api/statistik/kurve?tag=' + st.ref, {cache: 'no-store'})).json();
-      if (st.modus !== 'tag') return;
+      const w = wahlGruppe, k = await (await fetch('/api/statistik/kurve?tag=' + st.ref + gruppeFrage('&'), {cache: 'no-store'})).json();
+      if (st.modus !== 'tag' || w !== wahlGruppe) return;
       linien(k);
       const s = k.summen ? tageWerte(Object.assign({}, k.summen, {lasten: (k.summen.lasten || {}).kwh})) : null;
       summe = s ? {s, tage: 1} : null;
@@ -768,8 +904,9 @@ async function zeichnen() {
 
 async function statistik() {
   try {
-    const d = await (await fetch('/api/statistik', {cache: 'no-store'})).json();
-    st.heute = d.heute; st.tage = d.tage; st.rechnet = d.rechnet;
+    const w = wahlGruppe, d = await (await fetch('/api/statistik' + gruppeFrage('?'), {cache: 'no-store'})).json();
+    if (w !== wahlGruppe) return;
+    st.heute = d.heute; st.tage = d.tage; st.rechnet = d.rechnet; st.seit = d.seit;
     if (!st.ref) st.ref = d.heute;
     zeichnen();
   } catch (e) {}

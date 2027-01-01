@@ -233,17 +233,27 @@ def _probe_zu_messung(p, nenn):
                    ac_w=float(m0["hybrid_ac_w"]), pv_w=float(m0["hybrid_pv1_w"] + m0["hybrid_pv2_w"]), nennleistung_w=nenn, **_akku_felder(b[(4, 0x14)]))
 
 
+UEBERNEHMEN_S = 330.0       # so lange gilt ein zuvor gelesener Block weiter (seltene Blöcke kommen über den Netzwerkstick nur alle paar Minuten)
+
+
 def _probe_zeile(aktuell, z, fertig):
     """Ordnet eine Protokollzeile des Hybrid der laufenden Abfragerunde zu. Beginnt eine neue Runde, wird die alte an `fertig` gegeben.
-    Gibt die (neue oder laufende) Runde zurück."""
+    Gibt die (neue oder laufende) Runde zurück. Der Block 0 (Leistung) kommt alle paar Sekunden und damit öfter als eine ganze Runde: Die neue Runde
+    übernimmt deshalb die übrigen Blöcke der vorigen, solange sie jünger als `UEBERNEHMEN_S` sind (über den Netzwerkstick dauert eine Runde weit länger)."""
     if z.get("fc") == 4 and z.get("addr") == 0 and z.get("n") == 12:
-        if aktuell:
-            fertig(aktuell)
-        aktuell = {"t": _epoch(z["t"]), "bloecke": {}, "fehler": 0}
+        vorige = aktuell
+        aktuell = {"t": _epoch(z["t"]), "bloecke": {}, "zeiten": {}, "fehler": 0}
+        if vorige:
+            fertig(vorige)
+            for k, ts in vorige.get("zeiten", {}).items():
+                if k != (4, 0) and aktuell["t"] - ts <= UEBERNEHMEN_S:
+                    aktuell["bloecke"][k], aktuell["zeiten"][k] = vorige["bloecke"][k], ts
     if aktuell is None:
         return None
     if "regs" in z:
-        aktuell["bloecke"][(z["fc"], z["addr"])] = z["regs"]
+        k = (z["fc"], z["addr"])
+        aktuell["bloecke"][k] = z["regs"]
+        aktuell.setdefault("zeiten", {})[k] = _epoch(z["t"]) if "t" in z else aktuell["t"]
     else:
         aktuell["fehler"] += 1
     return aktuell

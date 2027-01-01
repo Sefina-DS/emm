@@ -265,6 +265,8 @@ class Kommunikator:
         """Ein Durchlauf aller fälligen Blöcke eines Geräts. Gibt die Zeilen zurück."""
         zeilen = []
         for fc, adr, n in g.bloecke:
+            if self.halt.is_set():
+                break                                       # Dienst endet: die Runde nicht zu Ende lesen (über den Stick dauert sie Minuten)
             if not self.probe:
                 self.live_schritt(zeilen)                   # Leistungsblöcke warten nicht auf das Ende der Runde
             iv = g.intervalle.get((fc, adr, n)) or ((fc, adr, n) in g.live and g.live_s)
@@ -278,7 +280,7 @@ class Kommunikator:
         zeilen = [] if zeilen is None else zeilen
         for g in self.k.geraete:
             for block in g.live:
-                if block in g.zuletzt and self.jetzt() - g.zuletzt[block] >= g.live_s:
+                if not self.halt.is_set() and block in g.zuletzt and self.jetzt() - g.zuletzt[block] >= g.live_s:
                     self._block(g, *block, zeilen)
         return zeilen
 

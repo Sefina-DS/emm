@@ -28,6 +28,8 @@ from emm.kern import adapter
 from emm.kern import akkupuffer
 from emm.kern import erzeuger
 from emm.kern import geraeteregister
+from emm.kern import gruppen
+from emm.kern import gruppenstatistik
 from emm.kern import cloudkonto
 from emm.kern import geraetesuche
 from emm.kern import zugaenge
@@ -305,12 +307,14 @@ def _akkus_gx(daten, jetzt_t=None):
         return []
 
 
-def _summen_ueber_rollen(daten, p, m, online, netzquelle, ac_w, shelly_w, lasten_w=None, akkus_gx=None):
+def _summen_ueber_rollen(daten, p, m, online, netzquelle, ac_w, shelly_w, lasten_w=None, akkus_gx=None, ohne=()):
     """Solar, Haus, Netz, Akku, SOC und Lasten des Leistungsflusses aus den Rollen der Geräte (modell.py) statt aus festen Gerätenamen.
     Quellen der Werte bleiben die bisherigen (Hybrid-Messung, AC-Leistungen der übrigen Wechselrichter `ac_w`, Shelly, gewählter Netz-Messpunkt, Protokoll
     der Lastautomatik); die Rolle je Bauart kommt aus `anlage.json` (`rollen`) oder der Standardrolle. Der Netz-Messpunkt ist der gewählte (`netzquelle`:
     Zähler, CT Hybrid, CT PRO). Lasten und Netz fehlen als Messpunkt (None), wenn ihre Quelle ohne aktuelle Daten ist."""
     karte = _rollen_karte(daten)
+    for art in ohne:                                                # Geräte einer Gruppe neben dem Netzzähler: in keiner Summe
+        karte[art] = ()
     liste = _geraeteliste(karte, m, ac_w, shelly_w, online)
     if p.get("shelly"):
         liste.append(modell.geraet("shelly", "shelly", True, ac_w=shelly_w, pv_w=shelly_w, rollen=_gemessene_rollen(karte)))
@@ -798,7 +802,7 @@ def _erzeuger_liste(daten, m, p, online, alter_g, ub, arten, je_name=None):
             ok = bool(online.get(art, False))
             leistung = p.get(art) if ok else None
             fehler = False
-        out.append({"art": art, "name": e.get("name") or art.upper(), "rollen": list(modell.rollen_von(art, e)), "in_summen": modell.in_summen(e), "ok": ok, "leistung_w": leistung,
+        out.append({"art": art, "schluessel": e.get("schluessel"), "name": e.get("name") or art.upper(), "rollen": list(modell.rollen_von(art, e)), "in_summen": modell.in_summen(e), "ok": ok, "leistung_w": leistung,
                     "fehler": fehler, "alter_s": None if alter_g.get(art) is None else round(alter_g[art]), "unterbrechungen": len(ub.get(art, []))})
     grenzen = _dtu_grenzen(daten)
     for x in out:
@@ -877,7 +881,60 @@ def vorhanden(daten, akkus_gx=()):
     return {"solar": any("erzeuger" in r for r in rollen), "akku": akku, "lasten": bool(lasten.lade(daten)["lasten"])}
 
 
-def jetzt(daten):
+def _gruppen_sicht(daten, mit_gruppen, m, ac, online, akkus_gx, je_name, shelly_w):
+    """Was die Übersicht für die Gruppen braucht, oder None: Werte der Wechselrichter, Akkus, Lasten und Zähler nach Gruppen und was neben dem Netzzähler liegt."""
+    g = gruppen.lade(daten) if mit_gruppen else None
+    if not g or not g["an"] or not g["liste"]:
+        return None
+    anl = anlage.lade(daten)
+    wr = [x for x in anl.get("wechselrichter") or [] if x.get("schluessel")]
+    gemessen = [x for x in wr if x.get("art") in w.GEMESSENE_ERZEUGER]
+    geraete, art_von, name_von = {}, {}, {}
+    for x in wr:
+        art, k = x.get("art"), "wr:%s" % x["schluessel"]
+        rollen = modell.summen_rollen(art, x)
+        if art == "hybrid":
+            geraete[k] = modell.geraet(k, art, online["hybrid"], ac_w=m.ac_w, pv_w=m.pv_w, akku_w=m.bat_w, soc=m.soc, rollen=rollen)
+            art_von[k] = art
+        elif art in ac:
+            geraete[k] = modell.geraet(k, art, online.get(art, False), ac_w=ac[art], pv_w=ac[art], rollen=rollen)
+            art_von[k] = art
+        elif art in w.GEMESSENE_ERZEUGER:
+            wert = je_name.get(x.get("name"), shelly_w if len(gemessen) == 1 else None)
+            geraete[k] = modell.geraet(k, art, True, ac_w=wert or 0.0, pv_w=wert or 0.0, rollen=rollen)      # wie beim eigenen Haus: meldet er nichts (nachts), gilt 0 W
+            name_von[k] = wert
+    paket = {a["schluessel"]: a["name"] for a in geraeteregister.akku_paket(daten).get("akkus") or []}
+    for a in akkus_gx:
+        for k, n in paket.items():
+            if n == a["name"]:
+                geraete["akku:%s" % k] = modell.geraet("akku:%s" % k, "akku", a["online"], akku_w=a["w"], soc=a["soc"], rollen=("speicher",), akku_ac=True)
+    verbraucher = {}
+    messwerte = messpunkte.werte(daten)
+    for x in messpunkte.liste(daten):
+        verbraucher["zaehler:%s" % x["quelle"]] = {"name": x.get("name") or "Zähler", "w": (messwerte.get(x["quelle"]) or {}).get("w")}
+    if any(k.startswith("last:") for k in g["mitglieder"]):
+        for x in lasten.live(daten):
+            verbraucher["last:%s" % x["schluessel"]] = {"name": x.get("name") or x["schluessel"], "w": x.get("leistung_w") if x.get("erreichbar") else None}
+    zaehler = {}
+    for x in g["liste"]:
+        q = x.get("zaehler")
+        if not q:
+            continue
+        if q.startswith("wr:"):                                       # CT-Klemmen eines Wechselrichters
+            e = next((y for y in wr if y["schluessel"] == q[3:]), None)
+            c = netzzaehler._ct(daten, e["art"]) if e else None
+            zaehler[q] = -c["w"] if c and c["alter_s"] <= messpunkte.FRISCH_S else None
+        else:
+            zaehler[q] = (messwerte.get(q) or {}).get("w")
+    def teil(kennungen):                                            # was diese Geräte aus den Summen nehmen
+        return {"arten": {art_von[k] for k in kennungen if k in art_von}, "gemessen_w": sum(name_von[k] or 0 for k in kennungen if k in name_von),
+                "akkus": {paket.get(k[len("akku:"):]) for k in kennungen if k.startswith("akku:")},
+                "lasten_w": sum((verbraucher.get(k) or {}).get("w") or 0 for k in kennungen if k.startswith("last:")), "kennungen": kennungen}
+    return {"gruppen": gruppen.rechnen(g, geraete, verbraucher, zaehler), "aussen": teil(gruppen.aussen(g)), "innen": teil(gruppen.innen(g)),
+            "zaehler": {k[len("zaehler:"):] for k in gruppen.innen(g) if k.startswith("zaehler:")} | {x.get("zaehler") for x in g["liste"] if x.get("zaehler")}}
+
+
+def jetzt(daten, mit_gruppen=False):
     _SCHWELLE_WR = treiberregister.online_schwelle(ROLLE_WECHSELRICHTER)             # Online-Schwellen kommen aus den Treibern (Profil/Hersteller)
     _SCHWELLE_ZAEHLER = treiberregister.online_schwelle(ROLLE_NETZZAEHLER, 30.0)
     v = _lade(daten, 5.0)
@@ -907,23 +964,47 @@ def jetzt(daten):
     netzquelle = w.netzquelle(daten)
     _offline_unbekannt(p, online, netzquelle)
     akkus_gx = _akkus_gx(daten, jetzt_t)
-    _summen_ueber_rollen(daten, p, m, online, netzquelle, ac, shelly_w, lasten_w, akkus_gx)
+    je_name = {n: _letzter(l, time.time(), 120) for n, l in (getattr(v, "erzeuger_je_name", None) or {}).items()}
+    sicht = _gruppen_sicht(daten, mit_gruppen, m, ac, online, akkus_gx, je_name, shelly_w)
+    ohne, akkus_alle, lasten_alle, shelly_alle = set(), akkus_gx, lasten_w, dict(p).get("shelly")
+    if sicht:                                                       # nur die Anzeige: Statistik, Regelung und Lastautomatik rechnen unverändert
+        weg = sicht["aussen"]
+        ohne = weg["arten"]
+        akkus_gx = [a for a in akkus_gx if a["name"] not in weg["akkus"]]
+        if p.get("shelly"):
+            p["shelly"] = max(0, round(p["shelly"] - weg["gemessen_w"]))
+        if lasten_w is not None:
+            lasten_w = max(0.0, lasten_w - weg["lasten_w"])
+    _summen_ueber_rollen(daten, p, m, online, netzquelle, ac, max(0.0, (shelly_w or 0.0) - sicht["aussen"]["gemessen_w"]) if sicht else shelly_w, lasten_w, akkus_gx, ohne)
     einzeln, gesamt_kwh = _akkus_einzeln(daten, akkus_gx)
     bereiche = messpunkte.eigene(daten)                            # Zähler im Haus mit eigener Kugel: nicht zusätzlich im Haus zeigen
+    if sicht:                                                       # was schon zu einer Gruppe gehört, nicht zweimal abziehen
+        belegt = {x.get("name") or "Zähler" for x in messpunkte.liste(daten) if x["quelle"] in sicht["zaehler"]}
+        bereiche = [b for b in bereiche if b["name"] not in belegt]
     p["haus"] = messpunkte.vom_haus(p.get("haus"), bereiche)
-    if p.get("soc") is not None and einzeln and all(a["kapazitaet_kwh"] and a["soc"] is not None for a in einzeln):
-        p["soc"] = sum(a["soc"] * a["kapazitaet_kwh"] for a in einzeln) / sum(a["kapazitaet_kwh"] for a in einzeln)   # Gesamtakku: nach Größe gewichtet
+    if sicht:
+        hinter = [x for x in sicht["gruppen"] if not x["eltern"] and not x["eigen"] and x["abzug"] != 0]
+        if hinter and p.get("haus") is not None:                    # was die Gruppen darunter verbrauchen, steht bei ihnen
+            p["haus"] = None if any(x["abzug"] is None for x in hinter) else max(0, p["haus"] - sum(x["abzug"] for x in hinter))
+        drin = sicht["innen"]                                       # Solar, Akku und Lasten des eigenen Hauses: ohne alles, was in Gruppen steckt
+        akkus_gx = [a for a in akkus_alle if a["name"] not in drin["akkus"]]
+        einzeln, gesamt_kwh = _akkus_einzeln(daten, akkus_gx)
+        q = dict(p, shelly=max(0, round((shelly_alle or 0) - drin["gemessen_w"])) if shelly_alle is not None else None)
+        _summen_ueber_rollen(daten, q, m, online, netzquelle, ac, max(0.0, (shelly_w or 0.0) - drin["gemessen_w"]),
+                             None if lasten_alle is None else max(0.0, lasten_alle - drin["lasten_w"]), akkus_gx, drin["arten"])
+        p.update({k: q[k] for k in ("pv", "akku", "soc", "lasten")})
+        if einzeln and all(a["kapazitaet_kwh"] and a["soc"] is not None for a in einzeln) and p.get("soc") is not None:
+            p["soc"] = sum(a["soc"] * a["kapazitaet_kwh"] for a in einzeln) / sum(a["kapazitaet_kwh"] for a in einzeln)
     h_aus = not online["hybrid"]
     ohne_hybrid = bool(getattr(m, "ohne_hybrid", False))             # Zeitachse nur aus den Zählerwerten: die Anlage hat keinen Hybrid, also auch keine Anzeige dafür
-    return {
+    erg = {
         "zeit": time.time(), "vorhanden": vorhanden(daten, akkus_gx), "fluss": p, "bereiche": bereiche, "alter_hybrid_s": round(alter), "netzquelle": netzquelle, "akku": dict(_cloud_entladegrenze(daten, _akku_gx_info(_akku_info(daten, m, h_aus), akkus_gx)), einzeln=einzeln, **({"kapazitaet_kwh": gesamt_kwh} if gesamt_kwh else {}), ladegrenzen=_ladegrenzen(daten, akkus_gx), hinweise=akkuwerte.hinweise(daten), details=akkuwerte.details(daten), pflege=akkupflege.zeichen(daten, time.time())),
         "geraete": {
             **({} if ohne_hybrid else {"hybrid": {"ok": online["hybrid"], "runmode": None if h_aus else m.runmode, "fehler": None if h_aus else m.fehler, "leistung_w": p["hybrid"],
                                                   "soc": p["soc"], "pv_w": None if h_aus else round(m.pv_w), "akku_w": p["akku"]}}),
             **{dev: {"ok": online[dev], "leistung_w": p[dev]} for dev in arten},
         },
-        "erzeuger": _erzeuger_liste(daten, m, p, online, alter_g, ub, arten,
-                                    {n: _letzter(l, time.time(), 120) for n, l in (getattr(v, "erzeuger_je_name", None) or {}).items()}),
+        "erzeuger": _erzeuger_liste(daten, m, p, online, alter_g, ub, arten, je_name),
         "online_schwelle_s": _SCHWELLE_WR, "online_schwelle_zaehler_s": _SCHWELLE_ZAEHLER,
         "verbindung": {k: {"online": online[k], "alter_s": None if alter_g[k] is None else round(alter_g[k]),
                            "letzte_antwort": None if alter_g[k] is None else round(jetzt_t - alter_g[k]),
@@ -932,6 +1013,41 @@ def jetzt(daten):
         "regler": ({"an": rs.get("an"), "dienst": rs.get("dienst"), "zustand": rs.get("zustand"), "haupt": rs.get("haupt"), "fehler": rs.get("fehler"),
                     "lebt": rs.get("lebt"), "alter_s": rs.get("alter_s")} if rs else None),
     }
+    alle_gruppen = gruppen.lade(daten) if mit_gruppen else None
+    if alle_gruppen and alle_gruppen["an"]:
+        erg["haus"] = alle_gruppen[gruppen.HAUS]                     # Name und Symbol des eigenen Hauses, der ersten Gruppe
+    if sicht:
+        drin = sicht["innen"]
+        erg.update(gruppen=sicht["gruppen"], erzeuger=[x for x in erg["erzeuger"] if "wr:%s" % x.get("schluessel") not in drin["kennungen"]])
+        eigene = [w_ for w_ in anlage.lade(daten).get("wechselrichter") or [] if "wr:%s" % w_.get("schluessel") not in drin["kennungen"]]
+        erg["vorhanden"] = {"solar": any("erzeuger" in modell.rollen_von(x.get("art"), x) for x in eigene),
+                            "akku": bool(akkus_gx) or any("speicher" in modell.rollen_von(x.get("art"), x) for x in eigene),
+                            "lasten": any("last:%s" % x.get("schluessel") not in drin["kennungen"] for x in lasten.lade(daten)["lasten"])}
+        if "hybrid" in drin["arten"]:                                        # der Akku oben ist dann nicht der des Hybrid
+            erste = next((a["name"] for a in akkus_gx), None)
+            erg["akku"].update(haengt_an=erste, art="akku", entlade_min_soc=None, entlade_quelle=None, arbeitsmodus=None, bms_ok=None)
+    return erg
+
+
+def _gruppen_aufzeichnen(daten):
+    """Hintergrund: die Werte der Übersicht je Gruppe mitschreiben, solange Gruppen eingeschaltet sind (`gruppenstatistik`)."""
+    while True:
+        t0 = time.time()
+        try:
+            g = gruppen.lade(daten)
+            if g["an"] and g["liste"]:
+                werte = gruppenstatistik.probe(jetzt(daten, mit_gruppen=True))
+                if werte:
+                    gruppenstatistik.schreiben(daten, time.time(), werte)
+        except Exception:
+            pass                                   # die nächste Runde versucht es wieder
+        time.sleep(max(5.0, gruppenstatistik.TAKT_S - (time.time() - t0)))
+
+
+def gruppen_statistik(daten, gruppe):
+    """Wie `statistik`, aber für eine Gruppe."""
+    tage_, seit = gruppenstatistik.tage(daten, gruppe)
+    return {"heute": _tag(), "tage": tage_, "rechnet": None, "seit": seit, "zeit": time.time()}
 
 
 def _lasten_jetzt(daten, max_alter=180.0):
@@ -1229,18 +1345,23 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 with open(os.path.join(SYMBOL_ORDNER, datei), "rb") as f:
                     self._senden(200, typ, f.read(), cache="public, max-age=86400")
             elif pfad == "/api/jetzt":
-                self._senden(200, "application/json", json.dumps(jetzt(self.daten)))
+                mit = urllib.parse.parse_qs(urllib.parse.urlsplit(self.path).query).get("gruppen") == ["1"]
+                self._senden(200, "application/json", json.dumps(jetzt(self.daten, mit_gruppen=mit)))
             elif pfad == "/api/spannung":
                 self._senden(200, "application/json", json.dumps(spannung(self.daten)))
             elif pfad == "/api/zaehler":
                 self._senden(200, "application/json", json.dumps(zaehler(self.daten)))
             elif pfad == "/api/tag":
-                self._senden(200, "application/json", json.dumps(tag(self.daten)))
+                gruppe = urllib.parse.parse_qs(urllib.parse.urlsplit(self.path).query).get("gruppe", [""])[0]
+                self._senden(200, "application/json", json.dumps(gruppenstatistik.kurve(self.daten, _tag(), gruppe) if gruppe else tag(self.daten)))
             elif pfad == "/api/statistik":
-                self._senden(200, "application/json", json.dumps(statistik(self.daten)))
+                gruppe = urllib.parse.parse_qs(urllib.parse.urlsplit(self.path).query).get("gruppe", [""])[0]
+                self._senden(200, "application/json", json.dumps(gruppen_statistik(self.daten, gruppe) if gruppe else statistik(self.daten)))
             elif pfad == "/api/statistik/kurve":
                 abfrage = dict(p.split("=", 1) for p in (self.path.split("?", 1) + [""])[1].split("&") if "=" in p)
-                self._senden(200, "application/json", json.dumps(statistik_kurve(self.daten, abfrage.get("tag", ""))))
+                gruppe, welcher = abfrage.get("gruppe", ""), abfrage.get("tag", "")
+                gueltig = len(welcher) == 10 and all(c.isdigit() or c == "-" for c in welcher)
+                self._senden(200, "application/json", json.dumps(gruppenstatistik.kurve(self.daten, welcher, gruppe) if gruppe and gueltig else statistik_kurve(self.daten, welcher)))
             elif pfad == "/stromfluss":                       # alter Name der Übersicht: weiterleiten (ein #woche u. ä. bleibt im Browser erhalten)
                 self.send_response(302)
                 self.send_header("Location", "/")
@@ -1345,6 +1466,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
             elif pfad == "/api/geraete/ueberwachung":
                 q = urllib.parse.parse_qs(urllib.parse.urlsplit(self.path).query)
                 self._senden(200, "application/json", json.dumps(regler_ampel.ueberwachung_stand(self.daten, (q.get("schluessel") or [""])[0])))
+            elif pfad == "/api/gruppen":
+                self._senden(200, "application/json", json.dumps(gruppen.ansicht(self.daten)))
             elif pfad == "/api/geraete/suche":
                 self._senden(200, "application/json", json.dumps(geraetesuche.status(self.daten)))
             elif pfad == "/api/erzeuger":
@@ -1379,6 +1502,11 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 return self._anmeldung_post(pfad, d)
             if not self._angemeldet():
                 return self._senden(401, "application/json", json.dumps({"fehler": "Bitte anmelden"}))
+            if pfad == "/api/gruppen":
+                try:
+                    return self._senden(200, "application/json", json.dumps(gruppen.aendern(self.daten, d)))
+                except anlage.AnlageFehler as e:
+                    return self._senden(400, "application/json", json.dumps({"fehler": str(e)}))
             if pfad == "/api/stammdaten":
                 try:
                     return self._senden(200, "application/json", json.dumps({"ok": True, "werte": stammdaten.speichern(self.daten, d)}))
@@ -1802,6 +1930,7 @@ def main(args):
     Handler.daten = a.daten
     threading.Thread(target=_voll_aktualisieren, args=(a.daten,), daemon=True).start()
     threading.Thread(target=_statistik_aktualisieren, args=(a.daten,), daemon=True).start()
+    threading.Thread(target=_gruppen_aufzeichnen, args=(a.daten,), daemon=True).start()
     threading.Thread(target=_nachweise_ablegen, args=(a.daten,), daemon=True).start()
     srv = http.server.ThreadingHTTPServer((a.host, a.port), Handler)
     print("GUI auf %s:%d (Anzeige und Lasten-Verwaltung, schreibt nie auf Wechselrichter)" % (a.host, a.port), flush=True)

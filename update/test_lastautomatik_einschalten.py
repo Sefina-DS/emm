@@ -8,7 +8,7 @@ import unittest
 HIER = os.path.dirname(os.path.abspath(__file__))
 sys.path[:0] = [HIER, os.path.join(HIER, "..", "regler")]
 
-from emm_update_dienst import http_dienste_einschalten, lastautomatik_einschalten   # noqa: E402
+from emm_update_dienst import http_dienste_einschalten, lastautomatik_einschalten, modbus_dienst_einschalten   # noqa: E402
 
 
 class Einschalten(unittest.TestCase):
@@ -36,6 +36,15 @@ class Einschalten(unittest.TestCase):
             t = f.read()
         self.assertIn('treiber = "growatt"', t)
         self.assertIn("schreiben = true", t)
+
+    def test_modbus_dienst_fuer_eingebundenen_zaehler(self):
+        o = os.path.join(self.d, "komm")
+        self.schreibe("anlage.json", {"wechselrichter": []})
+        self.assertEqual(modbus_dienst_einschalten(self.d, o, self.run_), [])
+        self.schreibe("anlage.json", {"wechselrichter": [], "modbus_zaehler": [{"ip": "192.0.2.9"}]})
+        self.assertEqual(modbus_dienst_einschalten(self.d, o, self.run_), ["em24-tcp-01"])
+        with open(os.path.join(o, "em24-tcp-01.toml")) as f:
+            self.assertIn('transport = "modbus-tcp"', f.read())
 
     def test_nur_mit_lasten_und_eingeschaltet(self):
         self.assertFalse(lastautomatik_einschalten(self.d, self.run_))

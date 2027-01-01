@@ -152,6 +152,44 @@ def http_dienste_einschalten(daten, ordner="/etc/emm/kommunikator", run=None):
     return erg
 
 
+def modbus_dienst_einschalten(daten, ordner="/etc/emm/kommunikator", run=None):
+    """Wie `http_dienste_einschalten` für Modbus-TCP-Zähler (Netzzähler, Zähler im Haus, Erzeuger und Akkus hinter einem Gateway): ein Dienst für alle. Er liest nur;
+    was gelesen wird, steht in `anlage.json`. Eine von Hand angelegte Datei bleibt. Gibt die Namen der eingeschalteten Verbindungen zurück."""
+    def lies(name):
+        try:
+            with open(os.path.join(daten, "konfig", name), encoding="utf-8") as f:
+                d = json.load(f)
+            return d if isinstance(d, dict) else {}
+        except (OSError, ValueError):
+            return {}
+    a = lies("anlage.json")
+    noetig = bool(a.get("modbus_zaehler")) or any(isinstance(w, dict) and w.get("art") == "modbus-zaehler" for w in a.get("wechselrichter") or [])
+    if not noetig:
+        return []
+    run = run or (lambda b: subprocess.run(b, capture_output=True, timeout=60).returncode)
+    name = "em24-tcp-01"
+    dienst = "emm-kommunikator@%s.service" % name
+    pfad = os.path.join(ordner, name + ".toml")
+    soll = ('%s: nur diese Datei pflegt EMM. Die Zähler stehen in anlage.json. NUR LESEN.\ntransport = "modbus-tcp"\ntreiber = "gavazzi"\nintervall_s = 5\ntimeout_s = 2.0\n'
+            '\n[quellen]\nanlage = "%s"\n' % (MARKE, os.path.join(daten, "konfig", "anlage.json").replace("\\", "/")))
+    try:
+        with open(pfad, encoding="utf-8") as f:
+            alt = f.read()
+    except OSError:
+        alt = None
+    neu = alt is None or (alt.startswith(MARKE) and alt != soll)
+    if neu:
+        os.makedirs(ordner, exist_ok=True)
+        with open(pfad, "w", encoding="utf-8") as f:
+            f.write(soll)
+        os.chmod(pfad, 0o644)
+    laeuft = run(["systemctl", "is-active", "--quiet", dienst]) == 0
+    if laeuft and not neu:
+        return []
+    run(["systemctl", "restart", dienst] if laeuft else ["systemctl", "enable", "--now", dienst])
+    return [name]
+
+
 def zugaenge_ordner(daten, benutzer="emm"):
     """Legt `<daten>/zugaenge` (Anmeldung, Gerätezugänge) an und gibt ihn dem Dienstbenutzer. Der Datenordner gehört auf manchen Anlagen root: dann kann die Oberfläche
     den Ordner nicht selbst anlegen und niemand kann sich anmelden."""
@@ -348,6 +386,7 @@ class Dienst:
                 if time.monotonic() - verbunden >= 5:               # ein eben eingebundenes Gerät soll nicht lange ohne Werte stehen
                     verbunden = time.monotonic()
                     http_dienste_einschalten(self.pfade.daten)
+                    modbus_dienst_einschalten(self.pfade.daten)
                 if platz is not None:
                     platz.durchlauf()
                     platz.betrieb()
