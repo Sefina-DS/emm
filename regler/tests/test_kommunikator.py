@@ -179,7 +179,7 @@ class Abfrage(unittest.TestCase):
         self.zeit[0] += 11
         kom.schritt()
         zweite = len(bus.anfragen) - alle
-        self.assertEqual(alle - zweite, 4)                                                    # die vier Einstellungsblöcke fehlen
+        self.assertEqual(alle - zweite, 6)                                                    # die Einstellungs- und Vorgabeblöcke fehlen
         self.zeit[0] += 60
         kom.schritt()
         self.assertEqual(len(bus.anfragen) - alle - zweite, alle)

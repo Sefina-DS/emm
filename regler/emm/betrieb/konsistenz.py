@@ -21,7 +21,7 @@ KOMM_PRAEFIX = "emm-kommunikator@"
 
 OBEN = {"zaehlerausgang", "transport", "port", "baud", "out", "lauf", "schreiben", "daten", "geraet", "treiber", "intervall_s", "timeout_s", "arbeiter", "quellen",
         "wartung", "beobachten", "host", "anfrage_pause_s"}
-GERAET = {"name", "adresse", "profil", "intervall_s", "pause_s", "treiber", "art", "langsam_ab"}
+GERAET = {"name", "adresse", "profil", "intervall_s", "pause_s", "treiber", "art", "langsam_ab", "live_s"}
 QUELLEN = {"lasten", "anlage", "nur"}
 
 

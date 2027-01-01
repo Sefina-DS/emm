@@ -2,9 +2,9 @@
 
 **Zwei Wechselrichter, zwei Akkus, drei Apps – und keine weiß, was die anderen tun.**
 
-EMM soll das ändern: Wechselrichter, Akkus und Verbraucher **verschiedener Hersteller** an einer Stelle sehen und gemeinsam führen.
+EMM soll das ändern: Wechselrichter, Akkus, Wallboxen und Verbraucher **verschiedener Hersteller** an einer Stelle sehen und gemeinsam führen.
 
-![Schaubild: EMM misst und steuert Wechselrichter, Akkus, Zähler, Gebäudeteile und Lasten](bilder/ziel.svg)
+![Schaubild: EMM misst und steuert Wechselrichter, Akkus, Zähler, Gebäudeteile, Wallboxen und dynamische Lasten](bilder/ziel.svg)
 
 ## Was du davon hast
 
@@ -14,6 +14,7 @@ EMM soll das ändern: Wechselrichter, Akkus und Verbraucher **verschiedener Hers
 | **Frei kaufen** | Du bist nicht an eine Marke gebunden. Neues passt zum Vorhandenen. |
 | **Zusammen statt gegeneinander** | Die Akkus stimmen sich ab, statt sich gegenseitig leerzuräumen. |
 | **Sonne nutzen** | Heizung, Wärmepumpe und andere Lasten laufen, wenn genug da ist. |
+| **Auto laden** | Wallboxen verschiedener Hersteller laden dynamisch mit dem, was gerade übrig ist. |
 | **Vorgaben einhalten** | Einspeisegrenze und §14a für die Anlage als Ganzes. |
 | **Daheim bleiben** | EMM läuft auf einem kleinen Rechner bei dir. |
 
@@ -28,6 +29,7 @@ Das Schaubild zeigt das **Ziel**. Gebaut ist davon schon ein Teil:
 | Übersicht je Wechselrichter | offen |
 | Leistung und Akku steuern | SolaX: Leistungsvorgabe eingebaut, im Betrieb noch nicht erprobt. Victron: Akku laden und Entladung sperren. Hoymiles: über OpenDTU-OnBattery, bei kleiner Leistung geprüft |
 | Verbraucher bei Überschuss schalten | für Shelly-Geräte eingebaut |
+| Wallboxen dynamisch laden | geplant: Recherche und Entwurf, noch nichts gebaut |
 | Mehrere Wechselrichter und Akkus gemeinsam regeln | offen |
 
 ## Ehrlich gesagt

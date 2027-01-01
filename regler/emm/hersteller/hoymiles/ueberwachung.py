@@ -13,8 +13,10 @@ TAKT_S = 30.0
 ABRUF_MAX_S = 60.0              # die DTU fragt alle 2 s; eine Minute ohne Abruf ist eine Störung
 UEBER_W = 100.0
 UEBER_S = 300.0
+ERREICHBAR_S = 300.0            # in der Dämmerung wachen Wechselrichter flackernd auf; erst nach so langer Erreichbarkeit zählt eine abgelehnte Grenze
 _zuletzt = {}                   # Datenordner -> Zeit der letzten Prüfung
 _zu_hoch = {}                   # (Datenordner, IP) -> seit wann
+_abgelehnt = {}                 # (Datenordner, IP, Seriennummer) -> seit wann abgelehnt und durchgehend erreichbar
 
 
 def _lies(daten, ordner, name):
@@ -73,9 +75,17 @@ def pruefen(daten, ip, f, namen, zugang, t, netz=abschaltung.netz_bezug, anfrage
             for s, name in namen.items():
                 if s in f["serials"] and s not in gefuehrt:
                     melde("Die DTU regelt %s nicht mehr. Unter Geräte „DTU von EMM führen lassen“ erneut ausführen." % name)
+        abgelehnt = {s for s in namen if (grenzen.get(s) or {}).get("limit_set_status") == "Failure"}
+        erreichbar = set()
+        if abgelehnt:
+            live = anfrage(ip, "/api/livedata/status", zugang)
+            erreichbar = {str(i.get("serial")) for i in live.get("inverters") or [] if i.get("reachable")}
         for s, name in namen.items():
-            if (grenzen.get(s) or {}).get("limit_set_status") == "Failure":
-                melde("%s nimmt die Grenze der DTU nicht an." % name)
+            if s in abgelehnt and s in erreichbar:
+                if t - _abgelehnt.setdefault((daten, ip, s), t) >= ERREICHBAR_S:
+                    melde("%s nimmt die Grenze der DTU nicht an." % name)
+            else:
+                _abgelehnt.pop((daten, ip, s), None)
     except (OpenDtuFehler, AttributeError, TypeError, IndexError):
         melde("Die DTU antwortet nicht oder lehnt die Anmeldung ab. Strom, WLAN und Passwort der DTU prüfen.")
     abruf = _lies(daten, *os.path.split(speicherorte.status_lesepfad(daten, "netzabruf.json"))).get(ip, 0)

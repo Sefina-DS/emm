@@ -80,7 +80,7 @@ class ModbusKommunikator(kh.HttpKommunikator):
             if eigener:
                 pool.shutdown(wait=True)
         t = self.jetzt()
-        erzeuger, netz, akkus = [], [], []
+        erzeuger, netz, akkus, haus = [], [], [], []
         art_akku = getattr(self.modul, "ART_AKKU", None)
         for g, (e, fehler) in ergebnisse:
             st = self.statistik.setdefault(g["schluessel"], {"ok": 0, "fehler": 0, "fehler_serie": 0, "letzte_antwort_ts": None})
@@ -91,6 +91,9 @@ class ModbusKommunikator(kh.HttpKommunikator):
                 st["ok"] += 1
                 st["fehler_serie"] = 0
                 st["letzte_antwort_ts"] = round(t, 3)
+            if g["art"] == getattr(self.modul, "ART_MESS", None):
+                haus.append(self.modul.messpunkt_zeile(g, e, t))
+                continue
             (netz if g["art"] == self.modul.ART_NETZ else akkus if g["art"] == art_akku else erzeuger).append(e)
         for alt in set(self.statistik) - set(self.geraete):
             del self.statistik[alt]
@@ -100,6 +103,7 @@ class ModbusKommunikator(kh.HttpKommunikator):
         if erzeuger:
             zeilen.append(self.modul.zeile([], erzeuger, t))
         zeilen.extend(self.modul.netz_zeile(e, t) for e in netz)
+        zeilen.extend(haus)
         if akkus:
             zeilen.append(self.modul.akku_zeile(akkus, t))
             if not self.probe:

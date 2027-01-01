@@ -35,6 +35,10 @@ svg.f{position:absolute;inset:0;width:1000px;height:425px}
 .bar{width:130px;height:8px;border-radius:4px;background:#1e2b45;margin:9px auto 0;overflow:hidden}
 .bar i{display:block;height:100%;width:0;background:#4da3ff;transition:width .8s}
 .aus .c{filter:saturate(.35);opacity:.8}
+#bereiche{display:flex;flex-wrap:wrap;justify-content:center;gap:14px;margin-top:10px;padding:16px 8px;border:1px solid var(--linie);border-radius:14px;background:#0b1322}
+#bereiche[hidden]{display:none}
+#bereiche .n{position:static;width:150px;margin:0}
+#bereiche .v{font-size:22px}
 .abschnitt{font-size:1rem;margin:18px 2px 8px;font-weight:650}
 .abschnitt .leise{font-weight:400;font-size:.85rem;color:var(--leise);margin-left:6px}
 .kacheln{display:grid;grid-template-columns:repeat(4,1fr);gap:12px}
@@ -60,6 +64,11 @@ button:hover{border-color:#3a4a5e}
 .chips button{display:flex;align-items:center;gap:6px;font-size:.82rem;padding:4px 10px;border-radius:99px;opacity:.45}
 .chips button.an{opacity:1}
 .chips i{width:10px;height:10px;border-radius:3px;display:inline-block}
+#diag{touch-action:pan-y}
+#werte{position:absolute;z-index:5;pointer-events:none;background:#0f1620;border:1px solid #3a4a5e;border-radius:10px;padding:8px 10px;font-size:.82rem;box-shadow:0 6px 18px rgba(0,0,0,.45);white-space:nowrap}
+#werte[hidden]{display:none}
+#werte i{width:9px;height:9px;border-radius:3px;display:inline-block;margin-right:6px}
+#werte div{display:flex;justify-content:space-between;gap:16px}
 #diag{width:100%;height:auto;display:block}
 #diag text{fill:var(--leise);font-size:11px}
 .summe{display:flex;gap:18px;flex-wrap:wrap;color:var(--leise);font-size:.9rem;margin-top:8px}
@@ -129,6 +138,7 @@ dialog.fenster::backdrop{background:rgba(3,6,12,.65)}
    <div class="v" id="vL">–</div><div class="t">Dynamische Lasten</div>
   </div>
   </div></div>
+  <div id="bereiche" hidden></div>
 
   <dialog class="fenster" id="solar-dlg" aria-labelledby="solar-titel">
     <div class="kopf"><div><h2 id="solar-titel">Solar</h2><div class="sum" id="solar-sum"></div></div><button class="zu" id="solar-zu" aria-label="Schließen">×</button></div>
@@ -237,8 +247,19 @@ function ausblenden(v) {
     $(id).hidden = weg; flusse[k].pfad.style.display = weg ? 'none' : ''; flusse[k].weg = weg;
   }
 }
+function bereicheZeigen(liste) {                      // Zähler im Haus mit eigener Kugel
+  const box = $('bereiche'); box.hidden = !liste.length; box.textContent = '';
+  for (const b of liste) {
+    const n = document.createElement('div'); n.className = 'n' + (b.w == null || b.w < MIN_W ? ' aus' : '');
+    n.style.setProperty('--c', '#5b9bff'); n.style.setProperty('--g', 'rgba(91,155,255,.3)');
+    n.innerHTML = '<div class="c"><svg viewBox="0 0 40 40"><rect x="8" y="8" width="24" height="24" rx="5"/><path d="M14 25a6 6 0 0 1 12 0M20 24l4-6"/></svg></div><div class="v"></div><div class="t"></div>';
+    n.querySelector('.v').textContent = b.w == null ? '–' : fmt(b.w); n.querySelector('.t').textContent = b.name;
+    box.appendChild(n);
+  }
+}
 function anzeigen(d) {
   ausblenden(d.vorhanden);
+  bereicheZeigen(d.bereiche || []);
   const f = d.fluss;
   if (!f) { $('status-punkt').className = 'punkt fehler'; $('status-text').textContent = 'keine Daten'; return; }
   const pv = f.pv || 0, haus = f.haus || 0, netz = f.netz || 0, akku = f.akku || 0, last = f.lasten || 0;
@@ -298,8 +319,9 @@ function solarFenster(probleme) {
     if (grenze != null) {
       stat.textContent += (e.limit_prozent >= 98 ? ' · Limit offen' : e.leistung_w != null && e.leistung_w >= 0.85 * grenze ? ' · am Limit' : ' · unter dem Limit');
       const ein = (e.eingaenge_w || []).filter(x => x != null);
-      if (ein.length > 1) { const u = document.createElement('span'); u.className = 'gs'; u.textContent = 'Eingänge ' + ein.map(x => Math.round(x)).join(' · ') + ' W'; links.appendChild(u); }
+      if (ein.length > 1 && !e.eingaenge_liste) { const u = document.createElement('span'); u.className = 'gs'; u.textContent = 'Eingänge ' + ein.map(x => Math.round(x)).join(' · ') + ' W'; links.appendChild(u); }
     }
+    (e.eingaenge_liste || []).forEach(i => { const u = document.createElement('span'); u.className = 'gs'; u.textContent = i.name + (i.w == null ? '' : ' · ' + fmt(i.w)); links.appendChild(u); });
     const rechts = document.createElement('div'); rechts.className = 'gw';
     const b = document.createElement('b'); b.textContent = e.leistung_w == null ? '–' : grenze != null ? Math.round(e.leistung_w) + ' / ' + Math.round(grenze) + ' W' : fmt(e.leistung_w);
     const sm = document.createElement('small'); sm.textContent = 'heute ' + (s[e.art] == null ? '–' : kwh(s[e.art]) + ' kWh');
@@ -594,6 +616,46 @@ function chips(liste, an) {
   });
 }
 
+// Werte unter dem Zeiger: Maus oder Finger über dem Diagramm zeigt Linie, Zeitpunkt und die Werte der angewählten Größen.
+let zeiger = null, zeigerX = null;                 // zeiger: {punkte: [x im Diagramm], reichweite, inhalt(i)}; zeigerX: Stelle unter dem Zeiger
+function werteFeld() {
+  let t = $('werte');
+  if (!t) { t = document.createElement('div'); t.id = 'werte'; t.hidden = true; const p = $('diag').parentNode; p.style.position = 'relative'; p.appendChild(t); }
+  return t;
+}
+function zeigen() {
+  const svg = $('diag'), t = werteFeld();
+  svg.querySelectorAll('.zeiger').forEach(e => e.remove());
+  let i = -1, ab = Infinity;
+  if (zeiger && zeigerX != null) zeiger.punkte.forEach((x, k) => { const d = Math.abs(x - zeigerX); if (d < ab) { ab = d; i = k; } });
+  const c = i >= 0 && ab <= zeiger.reichweite ? zeiger.inhalt(i) : null;
+  if (!c) { t.hidden = true; return; }
+  const x = zeiger.punkte[i];
+  svg.appendChild(el('line', {class: 'zeiger', x1: x, x2: x, y1: 14, y2: 266, stroke: '#9fb0c3', 'stroke-width': 1, 'stroke-dasharray': '4 3', 'pointer-events': 'none'}));
+  svg.appendChild(el('rect', {class: 'zeiger', x: Math.min(Math.max(x - 26, 0), 748), y: 270, width: 52, height: 20, rx: 4, fill: '#3a4a5e'}));
+  svg.appendChild(el('text', {class: 'zeiger', x: Math.min(Math.max(x, 26), 774), y: 284, 'text-anchor': 'middle', style: 'fill:#fff'}, c.marke));
+  t.innerHTML = '';
+  const kopf = document.createElement('b'); kopf.textContent = c.titel; t.appendChild(kopf);
+  c.zeilen.forEach(([farbe, name, wert]) => {
+    const z = document.createElement('div'), n = document.createElement('span'), w = document.createElement('b'), f = document.createElement('i');
+    f.style.background = farbe; n.appendChild(f); n.appendChild(document.createTextNode(name)); w.textContent = wert; z.appendChild(n); z.appendChild(w); t.appendChild(z);
+  });
+  t.hidden = false;
+  const s = svg.getBoundingClientRect(), r = svg.parentNode.getBoundingClientRect(), links = s.left - r.left, px = links + x / 800 * s.width, breit = t.offsetWidth;     // ein SVG hat kein offsetLeft
+  t.style.left = Math.max(0, px + 12 + breit <= links + s.width ? px + 12 : px - 12 - breit) + 'px';   // neben der Linie, am rechten Rand links davon
+  t.style.top = (s.width < 500 ? Math.max(0, s.top - r.top - t.offsetHeight - 6) : s.top - r.top + 8) + 'px';     // schmales Display: über dem Diagramm, sonst verdeckt das Feld alles
+}
+function zeigerAn(ev) {
+  const r = $('diag').getBoundingClientRect();
+  zeigerX = (ev.clientX - r.left) / r.width * 800;
+  zeigen();
+}
+function zeigerAus() { zeigerX = null; zeigen(); }
+$('diag').addEventListener('pointerdown', zeigerAn);
+$('diag').addEventListener('pointermove', zeigerAn);
+$('diag').addEventListener('pointerleave', ev => { if (ev.pointerType === 'mouse') zeigerAus(); });      // nach dem Antippen bleibt das Feld stehen ...
+document.addEventListener('pointerdown', ev => { if (ev.target.closest && !ev.target.closest('#diag')) zeigerAus(); });   // ... bis man daneben tippt
+
 function balken(z) {
   const aktiv = BALKEN.filter(([k]) => st.an[k]);
   chips(BALKEN, k => k);
@@ -616,10 +678,12 @@ function balken(z) {
     aktiv.forEach(([k, name], j) => {
       const h = (B - T) * e.w[k] / top;
       const r = el('rect', {x: x0 + (bw - gw) / 2 + j * w1, y: B - h, width: Math.max(1, w1 - 1), height: Math.max(h, 0), fill: FARBE[k], rx: 2});
-      r.appendChild(el('title', {}, e.tip + ' · ' + name + ': ' + zahl(e.w[k], 2) + ' kWh'));
       svg.appendChild(r);
     });
   });
+  zeiger = {punkte: z.eintraege.map((e, i) => L + (i + .5) * bw), reichweite: bw / 2 + 1,
+    inhalt: i => { const e = z.eintraege[i]; return e.w && aktiv.length ? {titel: e.tip, marke: e.label, zeilen: aktiv.map(([k, name]) => [FARBE[k], name, zahl(e.w[k], 2) + ' kWh'])} : null; }};
+  zeigen();
   const s = {prod: 0, haus: 0, ein: 0, bez: 0}; let tage = 0;
   z.eintraege.forEach(e => { if (e.w) { tage++; for (const k in s) s[k] += e.w[k]; } });
   return {s, tage};
@@ -630,6 +694,7 @@ function linien(kurve) {
   const linienListe = LINIEN.filter(([k]) => !(k === 'last' && vh.lasten === false) && !((k === 'akku' || k === 'soc') && vh.akku === false));
   chips(linienListe, k => k === 'haus' ? 'haus_l' : k);
   const svg = $('diag'); svg.innerHTML = '';
+  zeiger = null;
   const sp = kurve.spalten || [], rows = kurve.daten || [];
   if (!rows.length) { svg.appendChild(el('text', {x: 400, y: 150, 'text-anchor': 'middle'}, kurve.fehler || (kurve.laedt ? 'Daten werden geladen …' : 'keine Daten'))); return null; }
   const idx = n => sp.indexOf(n), t0 = new Date(st.ref + 'T00:00:00').getTime() / 1000;
@@ -661,6 +726,14 @@ function linien(kurve) {
     const pts = rows.map(r => (L + (R - L) * (r[0] - t0) / 86400).toFixed(1) + ',' + Y(r[c] || 0).toFixed(1));
     svg.appendChild(el('polyline', {points: pts.join(' '), fill: 'none', stroke: FARBE[k], 'stroke-width': 2, 'stroke-linejoin': 'round'}));
   });
+  zeiger = {punkte: rows.map(r => L + (R - L) * (r[0] - t0) / 86400), reichweite: (R - L) / 96,     // weiter als eine Viertelstunde vom Messwert: nichts
+    inhalt: i => {
+      const r = rows[i], uhr = new Date(r[0] * 1000).toLocaleTimeString('de-DE', {hour: '2-digit', minute: '2-digit'});
+      const zeilen = akt.map(([k, name]) => { const v = r[idx(k === 'last' ? 'lasten' : k)]; return [FARBE[k], name, v == null ? '–' : zahl(Math.round(v), 0) + ' W']; });
+      if (mitSoc) zeilen.push([FARBE.soc, 'Akku SoC', r[idx('soc')] == null ? '–' : zahl(Math.round(r[idx('soc')]), 0) + ' %']);
+      return zeilen.length ? {titel: uhr + ' Uhr', marke: uhr, zeilen} : null;
+    }};
+  zeigen();
   return true;
 }
 
@@ -673,6 +746,8 @@ async function zeichnen() {
   $('vor').disabled = (st.modus === 'tag' && st.ref >= st.heute) || z.bis >= st.heute && st.modus !== 'tag';
   $('vor').style.opacity = $('vor').disabled ? .35 : 1;
   let summe = null;
+  const wahl = st.modus + '|' + st.ref;
+  if (wahl !== zeichnen.wahl) { zeichnen.wahl = wahl; zeiger = null; zeigerAus(); }        // anderer Zeitraum: altes Feld weg
   if (st.modus === 'tag') {
     try {
       const k = await (await fetch('/api/statistik/kurve?tag=' + st.ref, {cache: 'no-store'})).json();

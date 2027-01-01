@@ -18,6 +18,7 @@ nur_fc = [3, 4]
 
 [[block]]
 name = "fc4_0000"
+live = true
 fc = 4
 start = 0x0000
 anzahl = 12
@@ -58,6 +59,7 @@ kodierung = "uint16"
 
 [[block]]
 name = "fc4_0014"
+live = true
 fc = 4
 start = 0x0014
 anzahl = 9
@@ -167,6 +169,7 @@ kodierung = "uint16"
 
 [[block]]
 name = "fc4_0082"
+live = true
 fc = 4
 start = 0x0082
 anzahl = 6
@@ -496,3 +499,36 @@ start = 0x016E
 anzahl = 6
 kodierung = "uint16"
 alle_s = 60
+
+# Werte, mit denen EMM die Felder beim Akku vorausfüllt (nur lesen, einmal je Minute).
+[[block]]
+name = "fc3_0090"
+fc = 3
+start = 0x0090
+anzahl = 1
+kodierung = "uint16"
+alle_s = 60
+
+  [[block.feld]]
+  messpunkt = "akku_ladestrom_einst_a"
+  index = 0
+  faktor = 0.1
+  einheit = "A"
+  status = "plausibel"
+  runden = 1
+
+[[block]]
+name = "fc4_0026"
+fc = 4
+start = 0x0026
+anzahl = 1
+kodierung = "uint16"
+alle_s = 60
+
+  [[block.feld]]
+  messpunkt = "akku_kapazitaet_wh"
+  index = 0
+  faktor = 1.0
+  einheit = "Wh"
+  status = "plausibel"
+  runden = 0

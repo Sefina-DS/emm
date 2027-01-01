@@ -14,6 +14,7 @@ DATEI = "suchauswahl.json"
 ARTEN = (("usb", "USB-RS485-Adapter"), ("shelly", "Shellys (WLAN)"), ("modbus", "Modbus TCP (Zähler, Victron GX, WLAN-Dongles der Wechselrichter)"), ("dtu", "OpenDTU und WLAN-Sticks (HTTP)"))
 STANDARD = {"usb": True, "shelly": True, "modbus": True, "dtu": True}
 MAX_WARTEN_S = 300.0
+MAX_WARTEN_ALLE_S = 1200.0               # alle 247 Adressen bei zwei Baudraten an einem Adapter
 
 _lock = threading.Lock()
 _stand = {"laeuft": False, "start": None, "ende": None, "schritte": []}
@@ -41,17 +42,55 @@ def lade_auswahl(daten):
     return erg
 
 
+def lade_adapterwahl(daten):
+    """`{adapter-id: {"an": bool, "alle": bool}}`; was fehlt, gilt als angehakt und nur Adresse 1."""
+    try:
+        with open(_pfad(daten), "r", encoding="utf-8") as f:
+            d = json.load(f).get("adapter") or {}
+        return {k: {"an": v.get("an") is not False, "alle": v.get("alle") is True} for k, v in d.items()}
+    except (OSError, ValueError, AttributeError):
+        return {}
+
+
+def adapter_ansicht(daten):
+    """Die Adapter für die Auswahl: `[{"id", "an", "alle", "belegt", "geraete": [Namen]}]`. `belegt`: dort wird nichts gesendet (ein Dienst fragt ab oder ein Gerät ist
+    darüber eingerichtet)."""
+    from emm.kern import adapter, anlage
+    wahl, dienste = lade_adapterwahl(daten), adapter.poller_belegung()
+    wr = anlage.lade(daten).get("wechselrichter") or []
+    erg = []
+    for a in adapter.adapter_liste():
+        namen = [w.get("name") for w in wr if w.get("adapter") == a["id"]]
+        erg.append(dict({"an": True, "alle": False}, **wahl.get(a["id"], {}), id=a["id"], geraete=namen, belegt=bool(namen) or a["real"] in dienste))
+    return erg
+
+
+def speichere_adapterwahl(daten, neu):
+    if not isinstance(neu, dict) or not all(isinstance(k, str) and 0 < len(k) <= 64 and isinstance(v, dict) and set(v) <= {"an", "alle"}
+                                            and all(isinstance(x, bool) for x in v.values()) for k, v in neu.items()):
+        raise SuchFehler("Ungültige Auswahl")
+    wahl = lade_adapterwahl(daten)
+    for k, v in neu.items():
+        wahl[k] = {"an": True, "alle": False, **wahl.get(k, {}), **v}
+    _schreibe(daten, dict(lade_auswahl(daten), adapter=wahl))
+
+
+def _schreibe(daten, inhalt):
+    p = _pfad(daten)
+    os.makedirs(os.path.dirname(p), exist_ok=True)
+    tmp = p + ".tmp"
+    with open(tmp, "w", encoding="utf-8") as f:
+        json.dump(inhalt, f, indent=1)
+    os.replace(tmp, p)
+
+
 def speichere_auswahl(daten, neu):
     if not isinstance(neu, dict) or not all(k in dict(ARTEN) and isinstance(v, bool) for k, v in neu.items()):
         raise SuchFehler("Ungültige Auswahl")
     erg = lade_auswahl(daten)
     erg.update(neu)
-    p = _pfad(daten)
-    os.makedirs(os.path.dirname(p), exist_ok=True)
-    tmp = p + ".tmp"
-    with open(tmp, "w", encoding="utf-8") as f:
-        json.dump(erg, f, indent=1)
-    os.replace(tmp, p)
+    wahl = lade_adapterwahl(daten)
+    _schreibe(daten, dict(erg, adapter=wahl) if wahl else erg)
     return erg
 
 
@@ -60,6 +99,7 @@ def status(daten=None):
         s = json.loads(json.dumps(_stand))
     s["auswahl"] = lade_auswahl(daten) if daten is not None else dict(STANDARD)
     s["arten"] = [{"id": k, "name": n} for k, n in ARTEN]
+    s["adapter"] = adapter_ansicht(daten) if daten is not None else []
     return s
 
 
@@ -79,8 +119,10 @@ def _usb(daten):
     from emm.kern import adapter, anlage, geraeteregister
     belegt = {w.get("adapter") for w in anlage.lade(daten).get("wechselrichter", []) if w.get("adapter")}
     n = 0
+    wahl = lade_adapterwahl(daten)
     for a in adapter.status(daten):
-        if a["id"] in belegt:
+        w = wahl.get(a["id"]) or {}
+        if a["id"] in belegt or w.get("an") is False:
             continue
         if a.get("belegt_von"):
             try:
@@ -89,11 +131,24 @@ def _usb(daten):
             except geraeteregister.RegisterFehler:
                 pass
         else:
-            ok, _ = adapter.scan_starten(a["id"], daten=daten)
+            alle = w.get("alle") is True
+            ok, _ = adapter.scan_starten(a["id"], daten=daten, **({"adressen": adapter.ALLE_ADRESSEN} if alle else {}))
             if ok:
-                _warte(lambda i=a["id"]: any(x["id"] == i and (x.get("scan") or {}).get("laeuft") for x in adapter.status(daten)))
+                def laeuft(i=a["id"]):
+                    f = adapter.fortschritt(i)
+                    if f and f["von"] > 1:
+                        _melde("usb", "%s: Adresse %d von %d bei %d Baud, %d gefunden" % (i, f["nummer"], f["von"], f["baud"], f["gefunden"]))
+                    return any(x["id"] == i and (x.get("scan") or {}).get("laeuft") for x in adapter.status(daten))
+                _warte(laeuft, MAX_WARTEN_ALLE_S if alle else MAX_WARTEN_S)
                 n += 1
     return "%d Adapter geprüft" % n
+
+
+def _melde(schritt, text):
+    with _lock:
+        for s in _stand["schritte"]:
+            if s["id"] == schritt:
+                s["text"] = text
 
 
 def _shelly(daten):

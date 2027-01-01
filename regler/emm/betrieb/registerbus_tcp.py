@@ -32,6 +32,8 @@ FENSTER_MAX = modbus_tcp.MAX_WOERTER
 SCHREIB_ABSTAND_S = 1.2
 GEFRAGT_S = 60.0                    # so lange zählt ein Fenster nach dem letzten Auftrag als gebraucht
 VORRANG = 4.0                       # so viel öfter liest der Hintergrund gebrauchte Fenster
+NEBEN_FRISCH_S = 300.0              # gibt es Leistungsfenster, warten die übrigen länger und werden so lange aus dem letzten Stand beantwortet
+LIVE_FOLGE = 2                      # so viele Leistungsfenster höchstens hintereinander, dann kommt ein anderes dran
 
 
 class Fenster:
@@ -41,6 +43,7 @@ class Fenster:
         self.regs, self.fehler, self.t = None, None, None
         self.benutzt = set()
         self.gefragt = None
+        self.live_s = 0.0                   # größer als 0: Leistungswerte, sollen in diesem Takt gelesen werden
 
 
 def fenster_bilden(bloecke, langsam=(), luecke=LUECKE_MAX):
@@ -78,10 +81,13 @@ class Bus:
         self.darf_schreiben, self.schreib_verbindung = bool(schreiben), schreib_verbindung
         self._schloss = threading.RLock()          # immer nur eine Anfrage an den Stick
         self._ende, self._faden = threading.Event(), None
+        self._live, self._live_folge = {}, 0       # (adresse, fc, start, anzahl) eines Leistungsblocks -> Takt
         self._vorn = 0                             # wie viele Aufträge gerade warten: sie gehen vor dem Lesen im Hintergrund
 
-    def planen(self, adresse, bloecke, langsam=()):
+    def planen(self, adresse, bloecke, langsam=(), live=(), live_s=0.0):
+        self._live.update({(adresse,) + tuple(b): float(live_s) for b in live if live_s})
         for f in fenster_bilden(bloecke, langsam):
+            f.live_s = min((self._live[(adresse,) + tuple(b)] for b in f.bloecke if (adresse,) + tuple(b) in self._live), default=0.0)
             for b in f.bloecke:
                 self.fenster[(adresse,) + tuple(b)] = f
 
@@ -100,10 +106,16 @@ class Bus:
         """Das nächste Fenster, das an der Reihe ist: (Adresse, Fenster) oder None. Am längsten nicht gelesen zuerst; Fenster, die gerade Aufträge brauchen, zählen mehrfach."""
         t = self.jetzt()
         alle = {f: a for (a, *_), f in list(self.fenster.items())}
+        faellig = [(float("inf") if f.t is None else t - f.t, -i, a, f) for i, (f, a) in enumerate(alle.items())
+                   if f.live_s and (f.t is None or t - f.t >= max(f.live_s - 0.5, FEHLER_HALTEN_S if f.fehler else 0.0))]
+        if faellig and self._live_folge < LIVE_FOLGE:
+            self._live_folge += 1
+            return max(faellig)[2:]
+        self._live_folge = 0
         offen = [(float("inf") if f.t is None else (t - f.t) * (VORRANG if f.gefragt is not None and t - f.gefragt < GEFRAGT_S else 1.0), -i, a, f)
                  for i, (f, a) in enumerate(alle.items())
-                 if f.t is None or t - f.t >= (self.halten_s if f.langsam else FEHLER_HALTEN_S if f.fehler else 0.0)]
-        return max(offen)[2:] if offen else None
+                 if not f.live_s and (f.t is None or t - f.t >= (self.halten_s if f.langsam else FEHLER_HALTEN_S if f.fehler else 0.0))]
+        return max(offen)[2:] if offen else max(faellig)[2:] if faellig else None
 
     def _laufend(self):
         while not self._ende.is_set():
@@ -206,7 +218,10 @@ class Bus:
         if alter is not None and f.fehler is not None and alter < FEHLER_HALTEN_S:
             raise BusFehler(f.fehler)
         if self._faden is not None:                     # der Hintergrund hält die Fenster frisch
-            frisch = alter is not None and f.regs is not None and alter < (self.halten_s + FRISCH_S if f.langsam else FRISCH_S)
+            grenze = self.halten_s + FRISCH_S if f.langsam else FRISCH_S
+            if self._live and not f.live_s:                 # kein direktes Nachlesen: es stünde vor den Leistungswerten
+                grenze = NEBEN_FRISCH_S
+            frisch = alter is not None and f.regs is not None and alter < grenze
         else:
             frisch = alter is not None and f.regs is not None and (alter < self.halten_s if f.langsam else alter < FRISCH_S and block not in f.benutzt)
         if not frisch and not self._holen(adresse, f):
@@ -226,7 +241,8 @@ class Bus:
             if len(f.bloecke) > 1:                      # Fenster nicht lesbar (Lücke ohne Register): ab jetzt je Block
                 with self._schloss:
                     for b in f.bloecke:
-                        self.fenster[(adresse,) + tuple(b)] = Fenster(b[0], b[1], b[2], [b], f.langsam)
+                        einzeln = self.fenster[(adresse,) + tuple(b)] = Fenster(b[0], b[1], b[2], [b], f.langsam)
+                        einzeln.live_s = self._live.get((adresse,) + tuple(b), 0.0)
                 return False
             f.regs, f.fehler, f.t = None, str(e), self.jetzt()
             raise BusFehler(f.fehler, ausnahme="Ausnahme" in f.fehler)

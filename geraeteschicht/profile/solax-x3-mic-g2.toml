@@ -58,6 +58,7 @@ kodierung = "uint16"
 
 [[block]]
 name = "fc4_f01f"
+live = true
 fc = 4
 start = 0xF01F
 anzahl = 100

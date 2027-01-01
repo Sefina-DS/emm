@@ -43,6 +43,14 @@ start = 0x0026
 anzahl = 2
 kodierung = "uint16"
 
+  [[block.feld]]
+  messpunkt = "akku_kapazitaet_wh"
+  index = 0
+  faktor = 1.0
+  einheit = "Wh"
+  status = "plausibel"
+  runden = 1
+
 [[block]]
 name = "fc4_0046"
 fc = 4
@@ -143,6 +151,7 @@ kodierung = "uint16"
 
 [[block]]
 name = "fc4_f01f"
+live = true
 fc = 4
 start = 0xF01F
 anzahl = 120
@@ -184,6 +193,7 @@ kodierung = "uint16"
 
 [[block]]
 name = "fc4_0082"
+live = true
 fc = 4
 start = 0x0082
 anzahl = 6
@@ -313,3 +323,28 @@ start = 0x016E
 anzahl = 6
 kodierung = "uint16"
 alle_s = 60
+
+# Akku: vorhanden oder nicht, und die Werte zum Vorausfüllen (nur lesen).
+[[block]]
+name = "fc4_0014"
+fc = 4
+start = 0x0014
+anzahl = 9
+kodierung = "uint16"
+alle_s = 20
+
+[[block]]
+name = "fc3_0090"
+fc = 3
+start = 0x0090
+anzahl = 1
+kodierung = "uint16"
+alle_s = 60
+
+  [[block.feld]]
+  messpunkt = "akku_ladestrom_einst_a"
+  index = 0
+  faktor = 0.1
+  einheit = "A"
+  status = "plausibel"
+  runden = 1

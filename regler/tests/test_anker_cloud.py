@@ -268,7 +268,10 @@ class GleicheNamen(unittest.TestCase):
             geraeteregister.funde_eintragen(daten, funde)
             from emm.oberflaeche import gui
             r = gui._einbinden(daten, {"schluessel": "cloud:anker"})
-            self.assertEqual(r["meldung"], "Eingebunden: 2 Geräte.")          # keine Fehlermeldung, auch wenn der Erzeuger den Akku mit anlegt
+            self.assertEqual(anlage.lade(daten)["wechselrichter"], [])          # erst aufgenommen, nichts eingerichtet
+            for f in funde:
+                if "erzeuger" in f["angebot"]:
+                    geraeteregister.einrichten(daten, f["schluessel"], "erzeuger")
             wr = anlage.lade(daten)["wechselrichter"]
             self.assertEqual([len(w["eingaenge"]) for w in wr], [4, 4])
             self.assertEqual(erzeuger.cloud_eingaenge_nachziehen(daten, funde), 0)

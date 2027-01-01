@@ -92,6 +92,12 @@ def _netzzaehler(anlage_daten, nach_id, gruppen, hinweise):
                                      "pause_s": max(MIN_PAUSE_S, float(getattr(treiber, "abfrage_pause_s", VORGABE_PAUSE_S)))}]}
 
 
+def _live(treiber):
+    """Eigener Takt für die Leistungsblöcke, wenn der Treiber einen nennt."""
+    s = getattr(treiber, "live_s", None)
+    return {"live_s": float(s)} if s else {}
+
+
 def _tcp(anlage_daten, hinweise):
     """Wechselrichter über ihren Netzwerkstick (`transport.art = "modbus-tcp"`): je Adresse eine eigene Verbindung. Takt und Abstand nennt der Treiber."""
     gruppen = {}
@@ -112,7 +118,7 @@ def _tcp(anlage_daten, hinweise):
         g = gruppen.setdefault(kennung, {"adapter": kennung, "host": host, "tcp_port": port, "geraete": [], "treiber": [],
                                          "anfrage_pause_s": float(getattr(treiber, "tcp_anfrage_pause_s", TCP_PAUSE_S))})
         eintrag = {"art": w["art"], "adresse": int(t.get("adresse") or 1), "profil": treiber.profil_name(), "intervall_s": float(getattr(treiber, "tcp_intervall_s", TCP_INTERVALL_S)),
-                   "pause_s": MIN_PAUSE_S, "treiber": hersteller_name(treiber)}
+                   "pause_s": MIN_PAUSE_S, "treiber": hersteller_name(treiber), **_live(treiber)}
         ab = getattr(treiber, "tcp_langsam_ab", None)
         if ab is not None:
             eintrag["langsam_ab"] = int(ab)
@@ -151,7 +157,8 @@ def soll(anlage_daten, adapter_liste=None, schreiben_adapter=()):
             continue
         g["geraete"].append({"art": w["art"], "adresse": int(t.get("adresse") or 1), "profil": treiber.profil_name(),
                              "intervall_s": float(getattr(treiber, "abfrage_intervall_s", VORGABE_INTERVALL_S)),
-                             "pause_s": max(MIN_PAUSE_S, float(getattr(treiber, "abfrage_pause_s", VORGABE_PAUSE_S))), "treiber": hersteller_name(treiber)})
+                             "pause_s": max(MIN_PAUSE_S, float(getattr(treiber, "abfrage_pause_s", VORGABE_PAUSE_S))), "treiber": hersteller_name(treiber),
+                             **_live(treiber)})
         g["treiber"].append(treiber)
     _netzzaehler(anlage_daten, nach_id, gruppen, hinweise)
     gruppen.update(_tcp(anlage_daten, hinweise))
@@ -206,6 +213,11 @@ def regler_auswahl(daten):
     except (OSError, ValueError, AttributeError):
         liste = None
     wahl = {x for x in liste if isinstance(x, str)} if isinstance(liste, list) else set()
+    try:                                                                   # im Gerätefenster die Überwachung geschaltet: auch dafür braucht es die Freigabe
+        with open(os.path.join(daten, "konfig", "ueberwachung.json"), "r", encoding="utf-8") as f:
+            wahl |= {x for x in json.load(f).get("geraete") or [] if isinstance(x, str)}
+    except (OSError, ValueError, AttributeError, TypeError):
+        pass
     for pfad in glob.glob(os.path.join(daten, "bericht", "offene_vorgabe_*.json")):    # eine liegengebliebene Begrenzung muss noch freigegeben werden können
         wahl.add(os.path.basename(pfad)[len("offene_vorgabe_"):-len(".json")])
     return wahl
@@ -247,6 +259,8 @@ def text_fuer(name, v):
               "intervall_s = %s" % _zahl(g["intervall_s"]), "pause_s = %s" % _zahl(g["pause_s"]), 'treiber = "%s"' % g["treiber"], 'art = "%s"' % g["art"]]
         if g.get("langsam_ab") is not None:
             z.append("langsam_ab = %d" % g["langsam_ab"])
+        if g.get("live_s"):
+            z.append("live_s = %s" % _zahl(g["live_s"]))
     return "\n".join(z) + "\n"
 
 

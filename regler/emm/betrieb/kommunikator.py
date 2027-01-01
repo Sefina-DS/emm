@@ -119,7 +119,8 @@ class Geraet:
         self.bloecke, self.intervalle = bloecke, intervalle
         self.intervall_s, self.pause_s = intervall_s, pause_s
         self.faellig = 0.0                                # Zeitpunkt der nächsten Runde
-        self.zuletzt = {}                                 # Block -> Zeit der letzten Abfrage (nur Blöcke mit Intervall)
+        self.zuletzt = {}                                 # Block -> Zeit der letzten Abfrage (Blöcke mit Intervall und Leistungsblöcke)
+        self.live, self.live_s = [], 0.0                  # Leistungsblöcke und ihr eigener, kürzerer Takt
 
 
 class Konfig:
@@ -178,6 +179,11 @@ def konfig_aus_dict(d):
         geraet = Geraet(name, adresse, bloecke, intervalle, intervall, pause, treiber, g.get("art"))
         ab = g.get("langsam_ab")                              # Register ab hier werden über TCP nur selten gelesen (Kennungen, Zelldaten)
         geraet.langsam = [b for b in bloecke if b in intervalle or (ab is not None and b[1] >= int(ab))]
+        live_s = float(g.get("live_s", 0.0))
+        if live_s > 0:                                        # im Profil mit `live = true` markierte Blöcke
+            pfad = profil_pfad(str(g["profil"]))
+            geraet.live = [(int(b["fc"]), int(b["start"]), int(b["anzahl"])) for b in geraeteprofil.lade_profil(pfad).get("block", []) if b.get("live")]
+            geraet.live_s = live_s if geraet.live else 0.0
         geraete.append(geraet)
     if d.get("schreiben") is not None and not isinstance(d["schreiben"], bool):
         raise KonfigFehler("schreiben muss true oder false sein")
@@ -201,7 +207,7 @@ def bus_fuer(k):
         from emm.betrieb import registerbus_tcp
         bus = registerbus_tcp.Bus(k.port, k.tcp_port, k.anfrage_pause_s, schreiben=k.schreiben or k.wartung)
         for g in k.geraete:
-            bus.planen(g.adresse, g.bloecke, g.langsam)
+            bus.planen(g.adresse, g.bloecke, g.langsam, g.live, g.live_s)
         if k.schreiben:
             bus.starten()                               # beim Regeln darf kein Auftrag hinter den Pausen zum Stick warten
         return bus
@@ -259,31 +265,45 @@ class Kommunikator:
         """Ein Durchlauf aller fälligen Blöcke eines Geräts. Gibt die Zeilen zurück."""
         zeilen = []
         for fc, adr, n in g.bloecke:
-            iv = g.intervalle.get((fc, adr, n))
+            if not self.probe:
+                self.live_schritt(zeilen)                   # Leistungsblöcke warten nicht auf das Ende der Runde
+            iv = g.intervalle.get((fc, adr, n)) or ((fc, adr, n) in g.live and g.live_s)
             if iv and not self.probe and self.jetzt() - g.zuletzt.get((fc, adr, n), 0.0) < iv:
                 continue                                    # noch nicht wieder fällig
-            g.zuletzt[(fc, adr, n)] = self.jetzt()
-            regs, fehler = self._lesen(g, fc, adr, n)
-            t = self.jetzt()
-            z = {"t": datetime.datetime.fromtimestamp(t).isoformat(timespec="seconds"), "ts": round(t, 3), "dev": g.name, "fc": fc, "addr": adr, "n": n}
-            st = self.statistik[g.name]
-            if fehler:
-                z["fehler"] = fehler
-                st["fehler"] += 1
-                st["fehler_serie"] += 1
-            else:
-                z["regs"] = regs
-                st["ok"] += 1
-                st["fehler_serie"] = 0
-                st["letzte_antwort_ts"] = round(t, 3)
-                self._beobachten(g, fc, adr, n, regs, t)
-            zeilen.append(z)
-            if not self.probe:                              # sofort schreiben: die Anzeige sieht das echte Alter der Antwort
-                with open(self._datei(g, t), "a") as f:
-                    f.write(json.dumps(z) + "\n")
-            self.auftraege_abarbeiten()                     # zwischen zwei Leseblöcken
-            self.schlaf(g.pause_s)
+            self._block(g, fc, adr, n, zeilen)
         return zeilen
+
+    def live_schritt(self, zeilen=None):
+        """Liest an allen Geräten die Leistungsblöcke, die nach ihrem Takt wieder an der Reihe sind."""
+        zeilen = [] if zeilen is None else zeilen
+        for g in self.k.geraete:
+            for block in g.live:
+                if block in g.zuletzt and self.jetzt() - g.zuletzt[block] >= g.live_s:
+                    self._block(g, *block, zeilen)
+        return zeilen
+
+    def _block(self, g, fc, adr, n, zeilen):
+        g.zuletzt[(fc, adr, n)] = self.jetzt()
+        regs, fehler = self._lesen(g, fc, adr, n)
+        t = self.jetzt()
+        z = {"t": datetime.datetime.fromtimestamp(t).isoformat(timespec="seconds"), "ts": round(t, 3), "dev": g.name, "fc": fc, "addr": adr, "n": n}
+        st = self.statistik[g.name]
+        if fehler:
+            z["fehler"] = fehler
+            st["fehler"] += 1
+            st["fehler_serie"] += 1
+        else:
+            z["regs"] = regs
+            st["ok"] += 1
+            st["fehler_serie"] = 0
+            st["letzte_antwort_ts"] = round(t, 3)
+            self._beobachten(g, fc, adr, n, regs, t)
+        zeilen.append(z)
+        if not self.probe:                              # sofort schreiben: die Anzeige sieht das echte Alter der Antwort
+            with open(self._datei(g, t), "a") as f:
+                f.write(json.dumps(z) + "\n")
+        self.auftraege_abarbeiten()                     # zwischen zwei Leseblöcken
+        self.schlaf(g.pause_s)
 
     # ---- Auftragsweg ----
     def _ordner(self, unter):
@@ -680,6 +700,7 @@ class Kommunikator:
                 naechste = min(g.faellig for g in self.k.geraete)
                 rest = naechste - self.jetzt()
                 if rest > 0:
+                    self.live_schritt()
                     self.wartung_schritt()
                     self.auftraege_abarbeiten()
                     self.status_schreiben()

@@ -1,5 +1,6 @@
 """USB-RS485-Adapter: Liste, Zuordnung zu Abfrager-Diensten, Erkennung aus der Aufzeichnung, vorsichtige Suche an freien Adaptern, Übernahme in die Anlage."""
 import datetime
+import shutil
 import json
 import os
 import sys
@@ -47,7 +48,7 @@ class Umgebung:
         for p in (self.port_a, self.port_b):
             open(p, "w").close()
         # by-id-Namen als Dateien: realpath zeigt dann auf sich selbst, deshalb die Ports direkt dort benennen
-        self.a = os.path.join(self.by_id, "usb-FTDI_FT232R_USB_UART_BH015DVV-if00-port0")
+        self.a = os.path.join(self.by_id, "usb-FTDI_FT232R_USB_UART_BH000DEMO-if00-port0")
         self.b = os.path.join(self.by_id, "usb-FTDI_FT232R_USB_UART_BH999FREI-if00-port0")
         open(self.a, "w").close()
         open(self.b, "w").close()
@@ -66,8 +67,8 @@ class AdapterListe(unittest.TestCase):
 
     def test_namen_und_belegung(self):
         liste = adapter.adapter_liste(self.u.by_id)
-        self.assertEqual([a["id"] for a in liste], ["BH015DVV", "BH999FREI"])
-        self.assertEqual(liste[0]["name"], "USB RS485 Adapter – BH015DVV")
+        self.assertEqual([a["id"] for a in liste], ["BH000DEMO", "BH999FREI"])
+        self.assertEqual(liste[0]["name"], "USB RS485 Adapter – BH000DEMO")
         b = adapter.poller_belegung(self.u.env_glob)
         self.assertIn(os.path.realpath(self.u.a), b)
         self.assertNotIn(os.path.realpath(self.u.b), b)
@@ -167,7 +168,7 @@ class Suche(unittest.TestCase):
     def test_scan_starten_lehnt_belegten_adapter_ab(self):
         u = Umgebung()
         self.addCleanup(u.schliessen)
-        ok, text = adapter.scan_starten("BH015DVV", u.by_id, u.env_glob)
+        ok, text = adapter.scan_starten("BH000DEMO", u.by_id, u.env_glob)
         self.assertFalse(ok)
         self.assertIn("Abfrager", text)
         ok, text = adapter.scan_starten("GIBTSNICHT", u.by_id, u.env_glob)
@@ -187,6 +188,65 @@ class Suche(unittest.TestCase):
         self.assertEqual(g["seriennr"], "10K0TEST0000")
 
 
+class MehrereAdressen(unittest.TestCase):
+    class Leitung:
+        """Hybrid-Geräte an den Adressen 1 und 5, alle anderen Adressen bleiben stumm."""
+        anfragen = []
+
+        def __init__(self, pfad=None, baud=19200, fd=None):
+            self.fd, self.baud = fd, baud
+
+        def schliessen(self):
+            os.close(self.fd)
+
+        def lesen(self, adresse, fc, start, anzahl, timeout=0.5):
+            type(self).anfragen.append((self.baud, adresse, fc, start, anzahl))
+            serie = {1: "H34ATEST00001", 5: "H34ATEST00005"}.get(adresse)
+            daten = {} if serie is None else {(3, 0, 6): _kennung(serie, "Solax", "X3-Hybrid G4")[:6], (3, 0, 21): _kennung(serie, "Solax", "X3-Hybrid G4"), (3, 0xBA, 1): [8000]}
+            if (fc, start, anzahl) not in daten:
+                raise OSError("keine Antwort")
+            return daten[(fc, start, anzahl)]
+
+    def setUp(self):
+        self.Leitung.anfragen = []
+
+    def suche(self, **kw):
+        return adapter.suche_an_adapter("x", _oeffnen_still, self.Leitung, lauschen_s=0.1, pause_s=0, lauscher=_lauscher_still, **kw)
+
+    def test_vorgabe_fragt_nur_adresse_1(self):
+        r = self.suche()
+        self.assertEqual([g["adresse"] for g in r["gerate"]], [1])
+        self.assertEqual({a for _, a, _, _, _ in self.Leitung.anfragen}, {1})
+
+    def test_bereich_findet_alle_auch_mit_luecke(self):
+        stand = []
+        r = self.suche(adressen=range(1, 9), fortschritt=lambda *x: stand.append(x))
+        self.assertEqual([(g["adresse"], g["seriennr"]) for g in r["gerate"]], [(1, "H34ATEST00001"), (5, "H34ATEST00005")])
+        self.assertEqual({b for b, _, _, _, _ in self.Leitung.anfragen}, {19200})          # an einer Leitung gilt eine Baudrate
+        self.assertEqual(sum(1 for _, a, _, _, _ in self.Leitung.anfragen if a == 3), adapter.STILL_GENUG)
+        self.assertEqual(stand[-1][1:], (8, 8, 2))
+
+    def test_stumme_leitung_meldet_den_umfang(self):
+        r = self.suche(adressen=range(2, 4))
+        self.assertIn("2 Adressen", r["fehler"])
+
+
+class Adapterwahl(unittest.TestCase):
+    def test_speichern_ueberlebt_die_andere_auswahl(self):
+        global geraetesuche
+        from emm.kern import geraetesuche
+        d = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, d, True)
+        self.assertEqual(geraetesuche.lade_adapterwahl(d), {})
+        geraetesuche.speichere_adapterwahl(d, {"BH1": {"alle": True}})
+        geraetesuche.speichere_auswahl(d, {"shelly": False})
+        geraetesuche.speichere_adapterwahl(d, {"BH1": {"an": False}})
+        self.assertEqual(geraetesuche.lade_adapterwahl(d), {"BH1": {"an": False, "alle": True}})
+        self.assertFalse(geraetesuche.lade_auswahl(d)["shelly"])
+        with self.assertRaises(geraetesuche.SuchFehler):
+            geraetesuche.speichere_adapterwahl(d, {"BH1": {"alle": "ja"}})
+
+
 class AnlageVerknuepfung(unittest.TestCase):
     def setUp(self):
         self.u = Umgebung()
@@ -194,23 +254,23 @@ class AnlageVerknuepfung(unittest.TestCase):
         _schreibe(self.u.daten, "hybrid", [_z(3, 0, _kennung("H34ASERIE0000", "Solax", "X3-Hybrid G4")), _z(3, 0xBA, [8000])])
 
     def test_hinzufuegen_ohne_dongle(self):
-        anlage.adapter_uebernehmen(self.u.daten, "BH015DVV", None, self.u.by_id, self.u.env_glob)
+        anlage.adapter_uebernehmen(self.u.daten, "BH000DEMO", None, self.u.by_id, self.u.env_glob)
         w = anlage.lade(self.u.daten)["wechselrichter"][0]
-        self.assertEqual((w["name"], w["art"], w["adapter"], w["ip"], w["nennleistung_w"]), ("X3-Hybrid G4 8 kW", "hybrid", "BH015DVV", None, 8000))
+        self.assertEqual((w["name"], w["art"], w["adapter"], w["ip"], w["nennleistung_w"]), ("X3-Hybrid G4 8 kW", "hybrid", "BH000DEMO", None, 8000))
         self.assertEqual(w["schnittstelle"]["baud"], 19200)
         self.assertEqual(len(w["eingaenge"]), 2)
         with self.assertRaises(anlage.AnlageFehler):
-            anlage.adapter_uebernehmen(self.u.daten, "BH015DVV", "Noch einer", self.u.by_id, self.u.env_glob)       # doppelt
+            anlage.adapter_uebernehmen(self.u.daten, "BH000DEMO", "Noch einer", self.u.by_id, self.u.env_glob)       # doppelt
 
     def test_entfernen_und_wieder_hinzufuegen_behaelt_die_eingaenge(self):
-        anlage.adapter_uebernehmen(self.u.daten, "BH015DVV", None, self.u.by_id, self.u.env_glob)
+        anlage.adapter_uebernehmen(self.u.daten, "BH000DEMO", None, self.u.by_id, self.u.env_glob)
         d = anlage.lade(self.u.daten)
         w = d["wechselrichter"][0]
         w["eingaenge"][0].update({"module": 8, "modul_wp": 460, "neigung_grad": 30.0, "azimut_grad": 188.0, "verschattung_profil": {"punkte": [[180.0, 50.0]], "hoehe_voll": 17.0, "hoehe_null": 35.0}})
         anlage._speichere(self.u.daten, d)
         anlage.entfernen(self.u.daten, w["schluessel"])
         self.assertEqual(anlage.lade(self.u.daten)["wechselrichter"], [])
-        self.assertTrue(anlage.adapter_uebernehmen(self.u.daten, "BH015DVV", None, self.u.by_id, self.u.env_glob))      # True: Eingänge wiederhergestellt
+        self.assertTrue(anlage.adapter_uebernehmen(self.u.daten, "BH000DEMO", None, self.u.by_id, self.u.env_glob))      # True: Eingänge wiederhergestellt
         e = anlage.lade(self.u.daten)["wechselrichter"][0]["eingaenge"][0]
         self.assertEqual((e["module"], e["azimut_grad"]), (8, 188.0))
         self.assertIn("verschattung_profil", e)
@@ -224,8 +284,8 @@ class AnlageVerknuepfung(unittest.TestCase):
         d["wechselrichter"].append({"schluessel": "H34ASERIE0000", "seriennr": "H34ASERIE0000", "name": "Hybrid 8 kW", "modell": "X3-Hybrid G4", "art": "hybrid",
                                     "eingaenge": []})
         anlage._speichere(self.u.daten, d)
-        self.assertEqual(anlage.adapter_verknuepfen(self.u.daten, self.u.by_id, self.u.env_glob), {"Hybrid 8 kW": "BH015DVV"})
-        self.assertEqual(anlage.lade(self.u.daten)["wechselrichter"][0]["adapter"], "BH015DVV")
+        self.assertEqual(anlage.adapter_verknuepfen(self.u.daten, self.u.by_id, self.u.env_glob), {"Hybrid 8 kW": "BH000DEMO"})
+        self.assertEqual(anlage.lade(self.u.daten)["wechselrichter"][0]["adapter"], "BH000DEMO")
         self.assertEqual(anlage.adapter_verknuepfen(self.u.daten, self.u.by_id, self.u.env_glob), {})               # zweiter Lauf ändert nichts
         d = anlage.lade(self.u.daten)                                                  # über den WLAN-Dongle eingerichtet: der Weg wechselt nie von selbst
         d["wechselrichter"][0].pop("adapter")
@@ -270,7 +330,7 @@ class NetzquelleTest(unittest.TestCase):
         from emm.kern import wiedergabe
         with tempfile.TemporaryDirectory() as d:
             self.assertEqual(wiedergabe.netzquelle(d), "extern")                        # keine Datei
-            anlage._speichere(d, dict(anlage.lade(d), netzzaehler={"quelle": "adapter:BH015IMH"}))
+            anlage._speichere(d, dict(anlage.lade(d), netzzaehler={"quelle": "adapter:BH000NETZ"}))
             self.assertEqual(wiedergabe.netzquelle(d), "extern")
             anlage._speichere(d, dict(anlage.lade(d), netzzaehler={"quelle": "wr:H34A"}))
             self.assertEqual(wiedergabe.netzquelle(d), "extern")                         # Gerät nicht in der Anlage: Rückfall

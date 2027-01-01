@@ -18,6 +18,7 @@ DEV = "erzeugerzaehler"
 ART = "erzeugungszaehler"
 ART_NETZ = "netzzaehler"
 ART_AKKU = "akku"
+ART_MESS = "messpunkt"                  # Zähler im Haus
 DEV_AKKU = "akku"
 ANLAGE_ART = "modbus-zaehler"
 
@@ -41,6 +42,12 @@ def geraete(quellen):
                 erg.append({"schluessel": "modbus-zaehler:%s" % (z.get("seriennr") or z["ip"]), "name": z.get("name") or z["ip"], "ip": z["ip"], "port": z.get("port") or 502,
                             "unit": z.get("unit") if z.get("unit") is not None else 1, "art": ART_NETZ, "treiber": z.get("treiber")})
                 break
+    for m in d.get("messpunkte") or []:                              # Zähler im Haus
+        q2 = m.get("quelle") if isinstance(m, dict) else None
+        z = next((z for z in d.get("modbus_zaehler") or [] if isinstance(z, dict) and z.get("ip") and q2 == "modbus:%s" % (z.get("seriennr") or z["ip"])), None)
+        if z is not None:
+            erg.append({"schluessel": "messpunkt:%s" % q2, "name": m.get("name") or z["ip"], "ip": z["ip"], "port": z.get("port") or 502,
+                        "unit": z.get("unit") if z.get("unit") is not None else 1, "art": ART_MESS, "treiber": z.get("treiber"), "quelle": q2})
     erg.extend(_akkus(quellen.get("anlage") or ""))
     return erg
 
@@ -82,7 +89,7 @@ def lese(g, timeout):
         if g.get("art") == ART_AKKU:
             from emm.hersteller.victron import mqtt
             return dict(gx.lese_akku(g["ip"], g["port"], g["unit"], timeout), **mqtt.zusatz(g["ip"], g["unit"]))
-        return (gx.lese_netz if g.get("art") == ART_NETZ else gx.lese_pv)(g["ip"], g["port"], g["unit"], timeout)
+        return (gx.lese_netz if g.get("art") in (ART_NETZ, ART_MESS) else gx.lese_pv)(g["ip"], g["port"], g["unit"], timeout)
     if g.get("treiber") == "anker":
         from emm.hersteller.anker import zaehler
         return zaehler.lese_netz(g["ip"], g["port"], g["unit"], timeout)
@@ -114,6 +121,13 @@ def netz_zeile(eintrag, jetzt):
         z["fehler"] = eintrag["fehler"]
     else:
         z.update(netz_w=eintrag["w"], l=eintrag["l"], v=eintrag["v"], i=eintrag["i"], f=eintrag["f"], bezug_wh=eintrag["bezug_wh"], einsp_wh=eintrag["einsp_wh"])
+    return z
+
+
+def messpunkt_zeile(g, eintrag, jetzt):
+    """Zeile eines Zählers im Haus (`poll/messpunkt_<Tag>.jsonl`)."""
+    z = netz_zeile(eintrag, jetzt)
+    z.update(dev="messpunkt", messpunkt=g["quelle"])
     return z
 
 

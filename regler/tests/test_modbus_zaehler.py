@@ -112,6 +112,32 @@ class Suche(Basis):
             modbus_suche.PROBEN.remove(kaputt)
 
 
+class GatewayEntfernen(Basis):
+    def eintragen(self):
+        probe = dict(PROBE, teilgeraete=[{"unit": 101, "typ": "pvinverter", "name": "PV", "beschreibung": "PV-Wechselrichter", "angebot": ["erzeuger"]},
+                                         {"unit": 50, "typ": "acload", "name": "Last", "beschreibung": "AC-Last", "angebot": []}], treiber="victron-gx")
+        gr.funde_eintragen(self.d, gr.funde_modbus(probe))
+        gr.aufbauen(self.d)
+
+    def test_entfernt_das_gateway_mit_allem_dahinter(self):
+        self.eintragen()
+        a = anlage.lade(self.d)                                              # bekannter Zähler, aber nicht der gewählte Netzzähler
+        a["modbus_zaehler"] = [{"ip": "192.0.2.50", "port": 502, "unit": 31, "seriennr": "BX00000000001", "name": "GX", "treiber": "victron-gx"}]
+        anlage._speichere(self.d, a)
+        self.assertTrue(anlage.lade(self.d).get("modbus_zaehler"))
+        gr.entfernen(self.d, KEY)
+        self.assertFalse([k for k in gr.lade(self.d)["geraete"] if k == KEY or k.startswith("gateway:")])
+        self.assertFalse(anlage.lade(self.d).get("modbus_zaehler"))
+        self.assertEqual(anlage.lade(self.d)["netzzaehler"]["quelle"], "wr:H1")
+
+    def test_aktive_funktion_dahinter_verhindert_das_entfernen(self):
+        self.eintragen()
+        gr.einrichten(self.d, "gateway:BX00000000001:101:pvinverter", "erzeuger", name="Dach", nennleistung_w=800)
+        with self.assertRaisesRegex(gr.RegisterFehler, "Erst ausbinden"):
+            gr.entfernen(self.d, KEY)
+        self.assertIn(KEY, gr.lade(self.d)["geraete"])
+
+
 class Erzeuger(Basis):
     def eintragen(self):
         gr.funde_eintragen(self.d, [gr.fund_modbus_zaehler(PROBE)])

@@ -11,6 +11,7 @@
 <path d="M1060 500 V330" fill="none" stroke="#f59e0b" stroke-width="5" stroke-linejoin="round" stroke-linecap="round"/>
 <path d="M860 250 H810" fill="none" stroke="#f59e0b" stroke-width="5" stroke-linejoin="round" stroke-linecap="round"/>
 <path d="M600 420 V470" fill="none" stroke="#f59e0b" stroke-width="5" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M385 420 V470" fill="none" stroke="#f59e0b" stroke-width="5" stroke-linejoin="round" stroke-linecap="round"/>
 <rect x="500" y="75" width="200" height="62" rx="14" fill="#ffffff" stroke="#334155" stroke-width="2.5"/>
 <text x="600.0" y="113.0" text-anchor="middle" font-size="21" font-weight="700" fill="#0f172a">Stromnetz</text>
 <rect x="512" y="160" width="176" height="50" rx="14" fill="#ffffff" stroke="#f59e0b" stroke-width="2.5"/>
@@ -32,12 +33,16 @@
 <text x="1040.0" y="539.0" text-anchor="middle" font-size="21" font-weight="700" fill="#0f172a">Gebäudeteil B</text>
 <text x="1040.0" y="563.0" text-anchor="middle" font-size="15" fill="#0f172a" opacity="0.75">am Ersatzstrom von B, mit Zähler</text>
 <rect x="490" y="470" width="220" height="90" rx="14" fill="#ffffff" stroke="#334155" stroke-width="2.5"/>
-<text x="600.0" y="509.0" text-anchor="middle" font-size="21" font-weight="700" fill="#0f172a">Schaltbare Lasten</text>
+<text x="600.0" y="509.0" text-anchor="middle" font-size="21" font-weight="700" fill="#0f172a">Dynamische Lasten</text>
 <text x="600.0" y="533.0" text-anchor="middle" font-size="15" fill="#0f172a" opacity="0.75">Heizung, Wärmepumpe</text>
+<rect x="315" y="470" width="140" height="90" rx="14" fill="#ffffff" stroke="#334155" stroke-width="2.5"/>
+<text x="385.0" y="509.0" text-anchor="middle" font-size="21" font-weight="700" fill="#0f172a">Wallboxen</text>
+<text x="385.0" y="533.0" text-anchor="middle" font-size="15" fill="#0f172a" opacity="0.75">laden dynamisch</text>
 <rect x="440" y="630" width="320" height="100" rx="14" fill="#1d4ed8" stroke="#1d4ed8" stroke-width="2.5"/>
 <text x="600.0" y="674.0" text-anchor="middle" font-size="21" font-weight="700" fill="#ffffff">EMM</text>
 <text x="600.0" y="698.0" text-anchor="middle" font-size="15" fill="#ffffff" opacity="0.75">misst, zeigt, stimmt ab</text>
-<path d="M440 665 H370 V352 H300 V334" fill="none" stroke="#2563eb" stroke-width="2.5" stroke-dasharray="8 7" marker-end="url(#p)"/>
+<path d="M440 665 H300 V334" fill="none" stroke="#2563eb" stroke-width="2.5" stroke-dasharray="8 7" marker-end="url(#p)"/>
+<path d="M440 645 H385 V564" fill="none" stroke="#2563eb" stroke-width="2.5" stroke-dasharray="8 7" marker-end="url(#p)"/>
 <path d="M760 665 H830 V352 H900 V334" fill="none" stroke="#2563eb" stroke-width="2.5" stroke-dasharray="8 7" marker-end="url(#p)"/>
 <path d="M470 630 V286" fill="none" stroke="#2563eb" stroke-width="2.5" stroke-dasharray="8 7" marker-end="url(#p)"/>
 <path d="M730 630 V286" fill="none" stroke="#2563eb" stroke-width="2.5" stroke-dasharray="8 7" marker-end="url(#p)"/>

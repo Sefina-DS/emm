@@ -36,12 +36,12 @@ class Einbinden(unittest.TestCase):
         dienst.zugang_pruefen.return_value = {"anmeldung": ergebnis, "hinweis": "abgelehnt" if ergebnis != "ok" else "ok"}
         return mock.patch.object(treiberregister, "dienst", lambda name: dienst)
 
-    def test_alle_wechselrichter_mit_namen_und_leistung_der_dtu(self):
+    def test_nimmt_nur_das_gateway_auf(self):
         r = gui._einbinden(self.daten, {"schluessel": KEY})
-        self.assertEqual(r["neu"], 2)
-        self.assertEqual(self.namen(), ["Dach", "Garage"])
-        self.assertEqual({w["nennleistung_w"] for w in anlage.lade(self.daten)["wechselrichter"]}, {800})
-        self.assertEqual(gui._einbinden(self.daten, {"schluessel": KEY})["neu"], 0)
+        self.assertTrue(r["ok"])
+        self.assertEqual(self.namen(), [])                                  # nichts wird von selbst eingerichtet
+        g = next(x for x in geraeteregister.geraete(self.daten) if x["schluessel"] == KEY)
+        self.assertTrue(g["eingerichtet"])
 
     def test_falsches_passwort_speichert_und_bindet_nichts(self):
         with self.anmeldung("abgelehnt"), self.assertRaises(zugaenge.ZugangFehler):
@@ -53,7 +53,7 @@ class Einbinden(unittest.TestCase):
         with self.anmeldung("ok"):
             gui._einbinden(self.daten, {"schluessel": KEY, "benutzer": "admin", "passwort": "geheim-test"})
         self.assertTrue(zugaenge.gesetzt(KEY, zugaenge.pfad_fuer(self.daten))["gesetzt"])
-        self.assertEqual(len(self.namen()), 2)
+        self.assertEqual(self.namen(), [])
 
     def test_nur_gateways(self):
         with self.assertRaises(geraeteregister.RegisterFehler):

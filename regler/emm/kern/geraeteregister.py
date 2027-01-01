@@ -17,7 +17,7 @@ import os
 import threading
 
 from emm.kern import speicherorte
-from emm.kern import anlage, lasten, treiberregister, zugaenge
+from emm.kern import anlage, lasten, messpunkte, treiberregister, zugaenge
 
 DATEI_NAME = "geraete.json"
 FUND_NEU, FUND_GESEHEN, FUND_AUSGEBLENDET = "neu", "gesehen", "ausgeblendet"
@@ -45,6 +45,20 @@ def _leer():
 
 
 def lade(daten):
+    """Das Register, mit dem Akku-Angebot so, wie die Geräte es gerade melden (`akkuwerte.akku_erkannt`)."""
+    from emm.kern import akkuwerte
+    d = _lade_roh(daten)
+    for g in d["geraete"].values():
+        da = akkuwerte.akku_erkannt(daten, g.get("art")) if "wechselrichter" in (g.get("angebot") or []) else None
+        if da is True:
+            g["angebot"] = _sortiert(set(g["angebot"]) | {"akku"})
+            g.setdefault("akku", {"zustand": INAKTIV, "kapazitaet_kwh": None, "quelle": "manuell"})      # nie von selbst eingebunden
+        elif da is False:
+            g["angebot"] = [f for f in g["angebot"] if f != "akku"]
+    return d
+
+
+def _lade_roh(daten):
     with _lock:
         try:
             with open(_pfad(daten), "r", encoding="utf-8") as f:
@@ -146,7 +160,7 @@ def aufbauen(daten):
     """Ergänzt das Register um alle Geräte aus den Konfigurationsdateien; wiederholbar, nichts Vorhandenes geht verloren (auch inaktive Geräte bleiben stehen).
     Beim ersten Mal erhält der erste Akku-fähige Wechselrichter die bisherige Anlagenkapazität (`akku.kapazitaet_kwh`, Quelle `manuell`)."""
     anlage.modbus_rolle_umstellen(daten)           # frühere Rolle „Erzeugungszähler“ -> Erzeuger (einmalig, danach ohne Wirkung)
-    d = lade(daten)
+    d = _lade_roh(daten)
     vorher = json.dumps(d, sort_keys=True)
     erste_ausgabe = not any("akku" in g for g in d["geraete"].values())
     kap = (anlage.lade(daten).get("akku") or {}).get("kapazitaet_kwh")
@@ -308,6 +322,19 @@ def _gateway_von(fund):
     return gw if str(gw).startswith(("http-geraet:", "cloud:")) else "modbus-zaehler:%s" % gw
 
 
+def aufnehmen(daten, schluessel):
+    """Nimmt ein gefundenes Gerät (auch ein Gateway) in die Geräteübersicht auf, ohne ihm eine Funktion zu geben. Die Funktionen werden dort eingerichtet."""
+    reg = lade(daten)
+    g = reg["geraete"].get(schluessel)
+    if g is None or not g.get("fund"):
+        raise RegisterFehler("Zu diesem Gerät gibt es keinen Fund; bitte erst suchen")
+    g["eingebunden"] = True
+    if g.get("fund_status") in (FUND_NEU, "ausgeblendet"):
+        g["fund_status"] = FUND_GESEHEN
+    _speichere(daten, reg)
+    return {"hinweis": "Eingebunden. Eingestellt wird es in der Geräteübersicht."}
+
+
 def fund_status_setzen(daten, schluesselliste, status):
     """Setzt den Zustand von Funden (`neu`, `gesehen`, `ausgeblendet`); `schluesselliste` None = alle Funde, die noch `neu` sind (nur auf `gesehen`). Es wird nichts eingerichtet,
     geschaltet oder gelöscht. Rückgabe: Zahl der geänderten Funde."""
@@ -349,7 +376,7 @@ def geraete(daten):
         fkt = [{"funktion": f, "zustand": zustand(daten, k, f, reg), "eingerichtet": _eingerichtet_fn(daten, reg, bestand, k, f)} for f in g.get("angebot", [])]
         fund = g.get("fund")
         erg.append({"schluessel": k, "genutzt": genutzt.get(k), "name": anzeigename(namen, k, g), "art": g.get("art"), "modell": g.get("modell"), "funktionen": fkt,
-                    "eingerichtet": k in bestand or any(f["eingerichtet"] for f in fkt) or bool(g.get("sicherung")),
+                    "teile": teile(daten, k, reg), "messpunkt": messpunkte.gibt(daten, _netz_id(k, g)), "quelle": _netz_id(k, g), "eingerichtet": k in bestand or any(f["eingerichtet"] for f in fkt) or bool(g.get("sicherung")) or bool(g.get("eingebunden")) or messpunkte.gibt(daten, _netz_id(k, g)),
                     "fund": {x: fund.get(x) for x in ("weg", "adresse", "typ", "generation", "erkannt", "unterstuetzt", "grund", "gefunden", "zuletzt_gesehen", "angaben")} if fund else None,
                     "wege": [{"weg": w, "adresse": v.get("adresse"), "zuletzt_gesehen": v.get("zuletzt_gesehen")} for w, v in sorted((g.get("wege") or {}).items())],
                     "fund_status": (g.get("fund_status") or FUND_GESEHEN) if fund else None,                 # ohne Angabe (Register vor dieser Version): schon gesehen
@@ -579,10 +606,12 @@ def _fund_des_wegs(g, fund, weg):
     return dict(fund, weg=weg, adresse=ort["adresse"], angaben=ort["angaben"])
 
 
-def einrichten(daten, schluessel, funktion, name=None, komponente=None, ausgang=None, nennleistung_w=None, auf_shelly=False, weg=None):
+def einrichten(daten, schluessel, funktion, name=None, komponente=None, ausgang=None, nennleistung_w=None, auf_shelly=False, weg=None, nutzung=None):
     """Richtet die Funktion eines **Fundes** ein: legt den Eintrag in `anlage.json`/`lasten.json` an (die Übernahme-Logik wie bisher, aber aus dem Fund statt aus dem
     letzten Suchergebnis). Es wird nichts an ein Gerät geschrieben (außer auf ausdrücklichen Wunsch der Name auf einen Shelly) und kein Ausgang geschaltet.
     Eine eingerichtete Last hat die Freigabe aus; ein eingerichteter Shelly-Zähler ist **nicht** automatisch Netzzähler, das wird danach unter den Funktionen bestätigt.
+    Bei einem Wechselrichter sagt `nutzung` (`solar`, `akku`, `netzzaehler`, je wahr/falsch), was EMM davon verwendet; die Verbindung zum Gerät entsteht in jedem Fall
+    (auch ein Hybrid nur als Netzzähler). Ohne Angabe: Solarmodule und Akku.
     Bei einem Fehler bleiben die Dateien, wie sie waren. Gibt `{"schluessel": <Schlüssel des Geräts danach>, "hinweis": ...}` zurück."""
     reg = lade(daten)
     g = reg["geraete"].get(schluessel)
@@ -595,6 +624,13 @@ def einrichten(daten, schluessel, funktion, name=None, komponente=None, ausgang=
         raise RegisterFehler("Dieses Gerät wird nicht unterstützt: %s" % (fund.get("grund") or "unbekannt"))
     if zustand(daten, schluessel, funktion, reg) == AKTIV or funktion in (g.get("sicherung") or {}):
         raise RegisterFehler("Diese Funktion ist schon eingerichtet; sie wird in der Geräteliste aktiviert oder deaktiviert")
+    if funktion != "wechselrichter":
+        nutzung = None
+    if nutzung is not None:
+        if not isinstance(nutzung, dict) or not any(nutzung.get(x) is True for x in ("solar", "akku", "netzzaehler", "messpunkt")):
+            raise RegisterFehler("Bitte mindestens eines ankreuzen: Solarmodule, Akku oder Netzzähler")
+        if nutzung.get("netzzaehler") is True:
+            _doppelweg_pruefen(daten, reg, schluessel, "netzzaehler")
     vorher = {"anlage": anlage.lade(daten), "lasten": lasten.lade(daten), "register": json.loads(json.dumps(reg))}
     neuer = schluessel
     try:
@@ -644,7 +680,7 @@ def einrichten(daten, schluessel, funktion, name=None, komponente=None, ausgang=
                 if zustand(daten, schluessel, "erzeuger", reg) == AKTIV or "erzeuger" in (g.get("sicherung") or {}):
                     raise RegisterFehler("Dieser Zähler ist als Erzeuger eingerichtet; ein Zähler misst Erzeuger oder Netz, nie beides. Erst den Erzeuger entfernen.")
                 ang = fund.get("angaben") or {}
-                anlage.modbus_zaehler_hinzufuegen(daten, fund.get("adresse"), name, fund.get("typ") or fund.get("modell"), ang.get("seriennr"),
+                anlage.modbus_zaehler_hinzufuegen(daten, fund.get("adresse"), name or g.get("name"), fund.get("typ") or fund.get("modell"), ang.get("seriennr"),
                                                   ang.get("port") or 502, ang.get("unit") if ang.get("unit") is not None else 1, ang.get("treiber"))
             elif fund.get("art") != "shelly":
                 raise RegisterFehler("Die Netzmessung dieses Geräts (CT-Klemmen) gehört zum Wechselrichter: zuerst den Wechselrichter einrichten")
@@ -662,12 +698,123 @@ def einrichten(daten, schluessel, funktion, name=None, komponente=None, ausgang=
                 ziel["angebot"] = _sortiert(set(ziel.get("angebot", [])) | set(g.get("angebot", [])))
                 neu["geraete"].pop(schluessel, None)
                 _speichere(daten, neu)
+        if nutzung is not None:
+            _nutzung_anwenden(daten, schluessel, nutzung)
     except Exception:
         anlage._speichere(daten, vorher["anlage"])
         lasten._speichere(daten, vorher["lasten"])
         _speichere(daten, vorher["register"])
         raise
     return {"schluessel": neuer, "hinweis": hinweis}
+
+
+def _nutzung_anwenden(daten, schluessel, nutzung):
+    """Nach dem Einrichten eines Wechselrichters: nicht Angekreuztes ausschalten, den Netzzähler auf Wunsch wählen."""
+    if nutzung.get("solar") is not True:
+        d = anlage.lade(daten)
+        for w in d["wechselrichter"]:
+            if w.get("schluessel") == schluessel:
+                for e in w.get("eingaenge") or []:
+                    e["belegt"] = False
+        anlage._speichere(daten, d)
+    reg = lade(daten)
+    g = reg["geraete"].get(schluessel) or {}
+    if "akku" in g:
+        g["akku"]["zustand"] = AKTIV if nutzung.get("akku") is True else INAKTIV
+        _speichere(daten, reg)
+    if nutzung.get("netzzaehler") is True:
+        nid = _netz_id(schluessel, g)
+        anlage.netzzaehler_waehlen(daten, nid, [nid])
+
+
+def messpunkt_setzen(daten, schluessel, an, name=None, weg=None):
+    """Verwendet den Zähler eines Geräts als Zähler im Haus oder nimmt ihn dort weg. Gibt `{"schluessel", "hinweis"}` zurück."""
+    if not isinstance(an, bool):
+        raise RegisterFehler("an muss wahr oder falsch sein")
+    reg = lade(daten)
+    g = reg["geraete"].get(schluessel)
+    if g is None:
+        raise RegisterFehler("Gerät nicht gefunden")
+    quelle = _netz_id(schluessel, g)
+    if not an:
+        messpunkte.entfernen(daten, quelle)
+        return {"schluessel": schluessel, "hinweis": "Zähler ausgebunden."}
+    if "netzzaehler" not in (g.get("angebot") or []):
+        raise RegisterFehler("Dieses Gerät hat keinen Zähler")
+    if zustand(daten, schluessel, "netzzaehler", reg) == AKTIV:
+        raise RegisterFehler("Das ist der Netzzähler der Anlage. Erst dort ausbinden.")
+    titel = name or g.get("name")
+    anl = anlage.lade(daten)
+    if quelle.startswith("wr:"):
+        if not any(w.get("schluessel") == schluessel for w in anl["wechselrichter"]):
+            einrichten(daten, schluessel, "wechselrichter", name, weg=weg, nutzung={"messpunkt": True})
+    else:
+        bekannt = ({"shelly:%s" % z.get("ip") for z in anl.get("shelly_zaehler") or []}
+                   | {"modbus:%s" % (z.get("seriennr") or z.get("ip")) for z in anl.get("modbus_zaehler") or []})
+        if quelle not in bekannt:
+            schluessel = einrichten(daten, schluessel, "netzzaehler", name)["schluessel"]
+            quelle = _netz_id(schluessel, lade(daten)["geraete"][schluessel])
+    messpunkte.setzen(daten, quelle, titel)
+    return {"schluessel": schluessel, "hinweis": "Als Zähler im Haus eingebunden."}
+
+
+TEILE = ("solar", "akku", "netzzaehler")
+
+
+def teile(daten, schluessel, reg=None):
+    """Einzeln einbindbare Teile eines Wechselrichters mit Akku oder Netzmessung: `[{"teil", "an"}]`, sonst `None`."""
+    reg = reg or lade(daten)
+    g = reg["geraete"].get(schluessel) or {}
+    angebot = g.get("angebot") or []
+    if "wechselrichter" not in angebot or not ("akku" in angebot or "netzzaehler" in angebot):
+        return None
+    w = next((x for x in anlage.lade(daten)["wechselrichter"] if x.get("schluessel") == schluessel), None)
+    an = {"solar": bool(w) and any(e.get("belegt") for e in w.get("eingaenge") or []),
+          "akku": bool(w) and zustand(daten, schluessel, "akku", reg) == AKTIV,
+          "netzzaehler": bool(w) and zustand(daten, schluessel, "netzzaehler", reg) == AKTIV}
+    haus = bool(w) and messpunkte.gibt(daten, _netz_id(schluessel, g))
+    an["netzzaehler"] = an["netzzaehler"] or haus
+    return [{"teil": t, "an": an[t], **({"im_haus": haus} if t == "netzzaehler" else {})} for t in TEILE if t == "solar" or t in angebot]
+
+
+def teil_setzen(daten, schluessel, teil, an, name=None, weg=None):
+    """Bindet genau ein Teil ein oder nimmt es weg. Die Verbindung zum Gerät entsteht beim ersten Teil. `teil="verbindung"` mit `an=False` trennt das ganze Gerät."""
+    if not isinstance(an, bool):
+        raise RegisterFehler("an muss wahr oder falsch sein")
+    w = next((x for x in anlage.lade(daten)["wechselrichter"] if x.get("schluessel") == schluessel), None)
+    if teil == "verbindung" and not an:
+        if w is None:
+            raise RegisterFehler("Das Gerät ist nicht verbunden")
+        if zustand(daten, schluessel, "netzzaehler") == AKTIV:
+            anlage.netzzaehler_waehlen(daten, None, [])
+        anlage.entfernen(daten, schluessel)
+        reg = lade(daten)
+        g = reg["geraete"].get(schluessel) or {}
+        if "akku" in g:
+            g["akku"]["zustand"] = INAKTIV
+        g["eingebunden"] = True                                    # das Gerät bleibt in der Übersicht
+        _speichere(daten, reg)
+        return {"hinweis": "Verbindung getrennt. Die Einstellungen werden aufgehoben und beim erneuten Einbinden wieder verwendet."}
+    if teil == "netzzaehler" and not an and w is not None:
+        messpunkte.entfernen(daten, "wr:%s" % schluessel)
+    liste = teile(daten, schluessel)
+    if not liste or teil not in [x["teil"] for x in liste]:
+        raise RegisterFehler("Dieses Gerät hat diesen Teil nicht")
+    if w is None:
+        if not an:
+            return {"hinweis": "Nichts zu ändern."}
+        einrichten(daten, schluessel, "wechselrichter", name, weg=weg, nutzung={t: t == teil for t in TEILE})
+    elif teil == "solar":
+        d = anlage.lade(daten)
+        for x in d["wechselrichter"]:
+            if x.get("schluessel") == schluessel:
+                for e in x.get("eingaenge") or []:
+                    e["belegt"] = an
+        anlage._speichere(daten, d)
+    else:
+        schalten(daten, schluessel, teil, an)
+    wort = {"solar": "Solar", "akku": "Akku", "netzzaehler": "Netzzähler"}[teil]
+    return {"hinweis": "%s %s." % (wort, "eingebunden" if an else "ausgebunden")}
 
 
 def adapter_erkennen(daten, adapter_id, **kw):
@@ -688,6 +835,10 @@ def entfernen(daten, schluessel):
     g = reg["geraete"].get(schluessel)
     if g is None:
         raise RegisterFehler("Gerät nicht gefunden")
+    dahinter = [k for k, x in reg["geraete"].items() if k != schluessel and _gateway_von(x.get("fund")) == schluessel]
+    if g.get("art") == "modbus-zaehler" and dahinter:
+        _gateway_entfernen(daten, schluessel, dahinter)
+        return
     if any(zustand(daten, schluessel, f, reg) == AKTIV for f in g.get("angebot", [])):
         raise RegisterFehler("Ein Gerät mit aktiver Funktion wird hier nicht entfernt: erst die Funktionen deaktivieren")
     if schluessel in _bestand(daten):
@@ -701,6 +852,22 @@ def entfernen(daten, schluessel):
     _speichere(daten, reg)
 
 
+def _gateway_entfernen(daten, schluessel, dahinter):
+    """Nimmt ein Modbus-Gateway mit allen Geräten dahinter aus dem Register, sofern keines davon eine aktive Funktion hat. An die Geräte selbst geht nichts."""
+    reg = lade(daten)
+    namen = cloud_namen(daten)
+    aktiv = [anzeigename(namen, k, reg["geraete"][k]) for k in [schluessel] + dahinter
+             if any(zustand(daten, k, f, reg) == AKTIV for f in reg["geraete"][k].get("angebot", []))]
+    if aktiv:
+        raise RegisterFehler("Erst ausbinden, dann entfernen: %s" % ", ".join(aktiv))
+    if _modbus_netz_eintrag(daten, schluessel) is not None:
+        anlage.zaehler_entfernen(daten, "modbus", schluessel)
+    reg = lade(daten)
+    for k in dahinter + [schluessel]:
+        reg["geraete"].pop(k, None)
+    _speichere(daten, reg)
+
+
 # --- Akkupaket -------------------------------------------------------------------------------------------------------------------------
 
 def akku_paket(daten):
@@ -711,6 +878,7 @@ def akku_paket(daten):
     gelesen = akkuwerte.lesen(daten)
     from emm.kern import cloudkonto
     aus_cloud = cloudkonto.kapazitaeten(daten)
+    arten = {w.get("schluessel"): w.get("art") for w in anlage.lade(daten).get("wechselrichter") or []}
     for k, g in reg["geraete"].items():
         if "akku" in g.get("angebot", []) and "akku" in g:
             a = g["akku"]
@@ -721,6 +889,10 @@ def akku_paket(daten):
             kwh = aus_cloud.get(k) or (gelesen.get(akkus[-1]["name"]) or {}).get("installiert_kwh")
             if kwh:                                                  # vom Gerät gelesen: gilt vor dem Handeintrag
                 akkus[-1].update(kapazitaet_kwh=kwh, kapazitaet_quelle="geraet")
+            vom_geraet = akkuwerte.geraete_vorgaben(daten, arten[k]) if k in arten else {}
+            akkus[-1].update(geraet_ladestrom_a=vom_geraet.get("ladestrom_a"), geraet_kapazitaet_kwh=vom_geraet.get("kapazitaet_kwh"))
+            if not akkus[-1]["kapazitaet_kwh"] and vom_geraet.get("kapazitaet_kwh"):      # nichts eingetragen: der Wert des Geräts gilt
+                akkus[-1].update(kapazitaet_kwh=vom_geraet["kapazitaet_kwh"], kapazitaet_quelle="vorgabe_geraet")
     if not akkus:
         k = (anlage.lade(daten).get("akku") or {}).get("kapazitaet_kwh")
         return {"kapazitaet_kwh": k, "akkus": [], "unvollstaendig": [], "aus_anlage": True}

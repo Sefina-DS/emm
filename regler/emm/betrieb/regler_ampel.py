@@ -154,6 +154,58 @@ def schutz_setzen(daten, geraet, an=None, ordner=None, senden=None, jetzt=time.t
     return erg
 
 
+# ---- Überwachung im Gerätefenster: derselbe Ausfallschutz, ohne das Gerät zum Regeln freizugeben ----
+
+FREIGABE_WARTEN_S = 75.0
+
+
+def _ueberwachung_name(daten, schluessel):
+    """Name, unter dem der Dienst dieses Gerät führt; `None`, wenn es nicht darüber erreichbar ist."""
+    liste = anlage.lade(daten).get("wechselrichter") or []
+    for w, z in zip(liste, wechselrichter(daten)):
+        if w.get("schluessel") == schluessel:
+            return None if z.get("erzeuger") else z["geraet"]
+    return None
+
+
+def _ueberwachung_freigabe(daten, geraet, an):
+    pfad = os.path.join(daten, "konfig", "ueberwachung.json")
+    try:
+        with open(pfad, "r", encoding="utf-8") as f:
+            liste = set(json.load(f).get("geraete") or [])
+    except (OSError, ValueError, AttributeError, TypeError):
+        liste = set()
+    neu = liste | {geraet} if an else liste - {geraet}
+    if neu != liste:
+        with open(pfad + ".tmp", "w", encoding="utf-8") as f:
+            json.dump({"geraete": sorted(neu)}, f)
+        os.replace(pfad + ".tmp", pfad)
+
+
+def ueberwachung_stand(daten, schluessel, ordner=None):
+    """`{"art", "an", "hinweis"}` wie `schutz_stand`, zum Gerät mit diesem Schlüssel."""
+    geraet = _ueberwachung_name(daten, schluessel)
+    return schutz_stand(daten, geraet, ordner) if geraet else {"art": None, "an": None, "hinweis": ""}
+
+
+def ueberwachung_setzen(daten, schluessel, an=None, ordner=None, warten_s=FREIGABE_WARTEN_S, schlaf=time.sleep, bereit_fn=None, senden=None):
+    """Liest (`an=None`) oder schaltet den Ausfallschutz. Fehlt die Schreibfreigabe, wird sie angefordert und abgewartet; bleibt der Schutz aus, wird sie
+    wieder zurückgenommen."""
+    geraet = _ueberwachung_name(daten, schluessel)
+    if not geraet or schutz_stand(daten, geraet, ordner)["art"] != "einstellbar":
+        return {"ok": False, "fehler": "Für dieses Gerät ist keine Überwachung einzustellen"}
+    pruefen = bereit_fn or (lambda n: bereit(n, ordner, daten=daten))
+    _ueberwachung_freigabe(daten, geraet, True)
+    gewartet = 0.0
+    while not pruefen(geraet)[0] and gewartet < warten_s:
+        schlaf(3.0)
+        gewartet += 3.0
+    erg = schutz_setzen(daten, geraet, an, ordner, senden=senden, bereit_fn=pruefen)
+    if schutz_stand(daten, geraet, ordner)["an"] is not True:
+        _ueberwachung_freigabe(daten, geraet, False)
+    return erg
+
+
 def _leitung(w):
     """Woran das Gerät hängt (Adapter oder Netzadresse), None ohne einen Weg, den ein Kommunikator bedient."""
     t = anlage.transport_von(w)

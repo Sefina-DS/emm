@@ -359,6 +359,17 @@ def modbus_zaehler_hinzufuegen(daten, ip, name=None, modell=None, seriennr=None,
     _speichere(daten, d)
 
 
+def messpunkt_austragen(d, quelle):
+    """Nimmt `quelle` aus den Zählern im Haus (`messpunkte`). Wahr, wenn etwas entfernt wurde."""
+    alt = d.get("messpunkte") or []
+    rest = [m for m in alt if m.get("quelle") != quelle]
+    if rest:
+        d["messpunkte"] = rest
+    else:
+        d.pop("messpunkte", None)
+    return len(rest) != len(alt)
+
+
 def zaehler_entfernen(daten, art, kennung):
     """Nimmt einen bekannten Zähler (`shelly_zaehler` nach IP, `modbus_zaehler` nach Schlüssel) aus `anlage.json`. Ist er der gewählte Netzzähler, wird die Auswahl aufgehoben."""
     d = lade(daten)
@@ -380,6 +391,7 @@ def zaehler_entfernen(daten, art, kennung):
         d.pop(schluessel, None)
     if (d.get("netzzaehler") or {}).get("quelle") == q:
         d.pop("netzzaehler", None)
+    messpunkt_austragen(d, q)
     _speichere(daten, d)
 
 
@@ -583,6 +595,9 @@ def eingaenge_speichern(daten, schluessel, name, eingaenge):
                 z["verschattung_profil"] = _profil_pruefen(profil, i + 1)
         else:
             z.update({"module": None, "modul_wp": None, "neigung_grad": None, "azimut_grad": None, "verschattung_prozent": 0, "kwp": 0.0})
+        titel = str((e["name"] if "name" in e else (alt.get(i + 1) or {}).get("name")) or "").strip()[:40]     # freiwilliger Name des Eingangs
+        if titel:
+            z["name"] = titel
         neu.append(z)
     w["name"] = n
     w["eingaenge"] = neu
@@ -596,6 +611,7 @@ def entfernen(daten, schluessel):
         raise AnlageFehler("Wechselrichter nicht gefunden")
     _archiviere(daten, next(w for w in d["wechselrichter"] if w["schluessel"] == schluessel))
     d["wechselrichter"] = neu
+    messpunkt_austragen(d, "wr:%s" % schluessel)
     _speichere(daten, d)
 
 
@@ -694,6 +710,7 @@ def netzzaehler_waehlen(daten, quelle, erlaubt):
             gefunden = _leitung(adapter.gefundenes_geraet(daten, quelle[len("adapter:"):]))
             eintrag.update(gefunden or ({k: alt[k] for k in ("baud", "adresse") if k in alt} if alt.get("quelle") == quelle else {}))
         d["netzzaehler"] = eintrag
+        messpunkt_austragen(d, quelle)                           # ein Zähler ist Netzzähler oder Zähler im Haus, nie beides
     _speichere(daten, d)
 
 

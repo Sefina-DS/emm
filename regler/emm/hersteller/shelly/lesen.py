@@ -52,6 +52,10 @@ def geraete(quellen):
                 continue
             aufnehmen({"art": "last", "name": l.get("name"), "ip": str(l["ip"]), "phase": l.get("phase"), "ausgang": ausgang, "messkanal": l.get("messkanal", 0)})
     d = _json(quellen.get("anlage") or "") or {}
+    for m in d.get("messpunkte") or []:                              # Zähler im Haus: im normalen Takt mitgelesen
+        q = m.get("quelle") if isinstance(m, dict) else None
+        if isinstance(q, str) and q.startswith("shelly:"):
+            erg.append({"art": "messpunkt", "name": m.get("name") or "Zähler", "ip": q[len("shelly:"):], "quelle": q, "schluessel": "messpunkt:%s" % q})
     for w in d.get("wechselrichter", []):
         if isinstance(w, dict) and w.get("art") == "shelly" and w.get("ip") and w.get("abfrage"):
             aufnehmen({"art": "erzeuger", "name": w.get("name"), "ip": str(w["ip"]), "abfrage": str(w["abfrage"])})
@@ -94,6 +98,16 @@ def lese_zaehler(g, abfrage, timeout):
 def zaehler_zeile(e, jetzt, fehler=None):
     """Zeile des Netzzählers (`poll/zaehler_<Tag>.jsonl`) aus den Messwerten `e` oder dem Fehlertext."""
     z = {"t": datetime.datetime.fromtimestamp(jetzt).isoformat(timespec="seconds"), "ts": round(jetzt, 3), "dev": "zaehler", "quelle": "shelly"}
+    if fehler:
+        z["fehler"] = fehler
+    else:
+        z.update(e)
+    return z
+
+
+def messpunkt_zeile(g, e, jetzt, fehler=None):
+    """Zeile eines Zählers im Haus (`poll/messpunkt_<Tag>.jsonl`)."""
+    z = {"t": datetime.datetime.fromtimestamp(jetzt).isoformat(timespec="seconds"), "ts": round(jetzt, 3), "dev": "messpunkt", "messpunkt": g["quelle"]}
     if fehler:
         z["fehler"] = fehler
     else:

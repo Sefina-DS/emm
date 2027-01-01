@@ -12,7 +12,7 @@ EMM ist ein Energiemanagement für Photovoltaik-Anlagen mit oder ohne Speicher. 
 
 ## Wohin EMM will
 
-Wechselrichter, Akkus und Lasten **herstellerunabhängig** gemeinsam führen: sehen, welches Gerät was tut, und sie aufeinander abstimmen. Das ist das Ziel und noch nicht der heutige Stand. Mehr dazu: **[ZIEL.md](ZIEL.md)**.
+Wechselrichter, Akkus, Wallboxen und Lasten **herstellerunabhängig** gemeinsam führen: sehen, welches Gerät was tut, und sie aufeinander abstimmen. Das ist das Ziel und noch nicht der heutige Stand. Mehr dazu: **[ZIEL.md](ZIEL.md)**.
 
 ## EMM achtet auf die Gesundheit deines Akkus
 

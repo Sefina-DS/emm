@@ -1,6 +1,6 @@
 """USB-RS485-Adapter finden, den daran hängenden Geräten zuordnen und neue Geräte vorsichtig erkennen (Geräte-Schicht, Abschnitt 10).
 
-Adapter heißen nach ihrem USB-Treiber und der Seriennummer des Adapters: "USB RS485 Adapter – BH015DVV". Quelle sind die festen Namen unter
+Adapter heißen nach ihrem USB-Treiber und der Seriennummer des Adapters: "USB RS485 Adapter – BH000DEMO". Quelle sind die festen Namen unter
 `/dev/serial/by-id`, nicht der Aufkleber und nicht die Nummer des USB-Anschlusses.
 
 Zwei Fälle:
@@ -27,6 +27,10 @@ BAUDRATEN = (19200, 9600)
 LAUSCHEN_S = 2.5
 ANTWORT_S = 0.7
 PAUSE_S = 0.3
+ALLE_ADRESSEN = tuple(range(1, 248))
+WEITERE_ANTWORT_S = 0.3          # Wartezeit je Anfrage an die Adressen 2 bis 247: ein Gerät an der Leitung antwortet in wenigen zehn Millisekunden
+WEITERE_PAUSE_S = 0.05
+STILL_GENUG = 2                  # so viele unbeantwortete Anfragen, dann gilt eine weitere Adresse als unbesetzt
 
 
 def _treiber(art):
@@ -214,9 +218,55 @@ def _lauschen(fd, sekunden):
     return n
 
 
-def suche_an_adapter(port, oeffnen, bus_klasse, profile=None, lauschen_s=LAUSCHEN_S, pause_s=PAUSE_S, baudraten=BAUDRATEN, lauscher=None):
-    """Eine Suche an einem freien Adapter. Gibt ein Dict mit "gerat" (erkannt) oder "fehler" zurück. `oeffnen(port, baud)` und `bus_klasse(fd=...)`
-    sind einsetzbar, damit die Suche ohne echte Schnittstelle getestet werden kann. Sendet nur FC3/FC4-Lesetelegramme."""
+def _an_adresse(bus, profile, sonden, baud, adresse, pause_s):
+    """Fragt eine Adresse ab: `("gerat", g)`, `("fehler", Text)` oder `None`, wenn dort nichts Bekanntes antwortet. An Adresse 1 werden alle Sonden gestellt; jede
+    weitere gilt als unbesetzt, sobald `STILL_GENUG` Anfragen ganz ohne Antwort blieben (eine abgelehnte Anfrage ist eine Antwort)."""
+    erste = adresse == 1
+    warten, pause = (ANTWORT_S, pause_s) if erste else (min(ANTWORT_S, WEITERE_ANTWORT_S), min(pause_s, WEITERE_PAUSE_S))
+    antworten, still, gehoert = {}, 0, False
+    for fc, start, anzahl in sonden:
+        try:
+            antworten[(fc, start, anzahl)] = bus.lesen(adresse, fc, start, anzahl, timeout=warten)
+            gehoert = True
+        except Exception as ex:
+            antworten[(fc, start, anzahl)] = None
+            if getattr(ex, "ausnahme", False):
+                gehoert = True
+            else:
+                still += 1
+        time.sleep(pause)
+        if not erste and not gehoert and still >= STILL_GENUG:
+            return None
+    st, treffer = erkennung.erkenne(profile, lambda fc, s, a: antworten.get((fc, s, a)))
+    if st == "mehrdeutig":
+        return "fehler", "Mehrere Profile passen an Adresse %d (%s). Es wird nicht geraten." % (adresse, ", ".join(treffer))
+    if st != "erkannt":
+        return None
+    art = art_zu_profil_name(treffer[0])
+    g = {"art": art, "profil": treffer[0], "baud": baud, "adresse": adresse, "modell": None, "nennleistung_w": None, "quelle": "Suche"}
+    wr = _wechselrichter(art)
+    if wr is not None:
+        kstart = wr.kennung_block()[1]
+        leist = wr.nennleistung_block()[1]
+        try:
+            k = bus.lesen(adresse, 3, kstart, 21, timeout=ANTWORT_S)
+            g["modell"] = geraetedaten.text(k[14:21]) or wr.modell_vorgabe
+            g["seriennr"] = geraetedaten.text(k[0:7]) or None
+            time.sleep(pause_s)
+            g["nennleistung_w"] = geraetedaten.nennleistung_aus_regs(art, 3, leist, bus.lesen(adresse, 3, leist, 1, timeout=ANTWORT_S))
+        except Exception:
+            pass
+    else:
+        zt = _treiber(art)
+        g["modell"] = zt.modell_vorgabe if zt else None
+    return "gerat", g
+
+
+def suche_an_adapter(port, oeffnen, bus_klasse, profile=None, lauschen_s=LAUSCHEN_S, pause_s=PAUSE_S, baudraten=BAUDRATEN, lauscher=None, adressen=(1,),
+                     fortschritt=None):
+    """Eine Suche an einem freien Adapter. Gibt ein Dict mit "gerat" (das erste erkannte) und "gerate" (alle) oder mit "fehler" zurück. An einer Leitung gilt eine
+    Baudrate: Antwortet bei der ersten etwas, wird die zweite nicht mehr versucht. `oeffnen(port, baud)` und `bus_klasse(fd=...)` sind einsetzbar, damit die
+    Suche ohne echte Schnittstelle getestet werden kann. Sendet nur FC3/FC4-Lesetelegramme."""
     profile = profile or erkennung.lade_profile()
     if not profile:
         return {"fehler": "Keine Geräteprofile mit Erkennungsregeln gefunden."}
@@ -227,42 +277,28 @@ def suche_an_adapter(port, oeffnen, bus_klasse, profile=None, lauschen_s=LAUSCHE
             return {"fehler": "Auf der Leitung ist Verkehr. Ein anderer Master fragt bereits, deshalb wird nichts gesendet."}
     finally:
         os.close(fd)
+    gefunden, fehler = [], None
     for baud in baudraten:
         fd = oeffnen(port, baud)
         bus = bus_klasse(fd=fd)
         try:
-            antworten = {}
-            for fc, start, anzahl in sonden:
-                try:
-                    antworten[(fc, start, anzahl)] = bus.lesen(1, fc, start, anzahl, timeout=ANTWORT_S)
-                except Exception:
-                    antworten[(fc, start, anzahl)] = None
-                time.sleep(pause_s)
-            st, treffer = erkennung.erkenne(profile, lambda fc, s, a: antworten.get((fc, s, a)))
-            if st == "mehrdeutig":
-                return {"fehler": "Mehrere Profile passen (%s). Es wird nicht geraten." % ", ".join(treffer)}
-            if st == "erkannt":
-                art = art_zu_profil_name(treffer[0])
-                g = {"art": art, "profil": treffer[0], "baud": baud, "adresse": 1, "modell": None, "nennleistung_w": None, "quelle": "Suche"}
-                wr = _wechselrichter(art)
-                if wr is not None:
-                    kstart = wr.kennung_block()[1]
-                    leist = wr.nennleistung_block()[1]
-                    try:
-                        k = bus.lesen(1, 3, kstart, 21, timeout=ANTWORT_S)
-                        g["modell"] = geraetedaten.text(k[14:21]) or wr.modell_vorgabe
-                        g["seriennr"] = geraetedaten.text(k[0:7]) or None
-                        time.sleep(pause_s)
-                        g["nennleistung_w"] = geraetedaten.nennleistung_aus_regs(art, 3, leist, bus.lesen(1, 3, leist, 1, timeout=ANTWORT_S))
-                    except Exception:
-                        pass
+            for n, adresse in enumerate(adressen):
+                if fortschritt:
+                    fortschritt(baud, n + 1, len(adressen), len(gefunden))
+                r = _an_adresse(bus, profile, sonden, baud, adresse, pause_s)
+                if r is None:
+                    continue
+                if r[0] == "gerat":
+                    gefunden.append(r[1])
                 else:
-                    zt = _treiber(art)
-                    g["modell"] = zt.modell_vorgabe if zt else None
-                return {"gerat": g}
+                    fehler = r[1]
         finally:
             bus.schliessen()
-    return {"fehler": "Kein bekanntes Gerät hat geantwortet (19200 und 9600 Baud, Adresse 1)."}
+        if gefunden or fehler:
+            break
+    if gefunden:
+        return {"gerat": gefunden[0], "gerate": gefunden}
+    return {"fehler": fehler or "Kein bekanntes Gerät hat geantwortet (19200 und 9600 Baud, %s)." % ("Adresse 1" if len(adressen) == 1 else "%d Adressen" % len(adressen))}
 
 
 def scan_starten(adapter_id, by_id=BY_ID, env_glob=None, **kw):
@@ -281,18 +317,33 @@ def scan_starten(adapter_id, by_id=BY_ID, env_glob=None, **kw):
         try:
             from emm.transport import rs485
             r = suche_an_adapter(a["port"], kw.get("oeffnen") or rs485.oeffnen, kw.get("bus_klasse") or rs485.Bus,
-                                 **{k: kw[k] for k in ("lauscher", "lauschen_s", "pause_s") if k in kw})
+                                 fortschritt=lambda *x, i=adapter_id: _stand_melden(i, x),
+                                 **{k: kw[k] for k in ("lauscher", "lauschen_s", "pause_s", "adressen") if k in kw})
         except Exception as ex:
             r = {"fehler": "Fehler bei der Suche: %s" % ex}
         with _schloss:
             _scan[adapter_id] = {"laeuft": False, "ergebnis": r.get("gerat"), "fehler": r.get("fehler"), "ende": time.time()}
-        _fund_melden(kw.get("daten"), r.get("gerat"), adapter_id)
+        for g in r.get("gerate") or []:
+            _fund_melden(kw.get("daten"), g, adapter_id)
 
     t = threading.Thread(target=lauf, daemon=True)
     t.start()
     if kw.get("warten"):
         t.join(30)
     return True, "Suche gestartet."
+
+
+def _stand_melden(adapter_id, x):
+    with _schloss:
+        if adapter_id in _scan:
+            _scan[adapter_id]["fortschritt"] = {"baud": x[0], "nummer": x[1], "von": x[2], "gefunden": x[3]}
+
+
+def fortschritt(adapter_id):
+    """Stand der laufenden Suche an einem Adapter (`{"baud", "nummer", "von", "gefunden"}`) oder `None`."""
+    with _schloss:
+        s = _scan.get(adapter_id) or {}
+        return dict(s["fortschritt"]) if s.get("laeuft") and s.get("fortschritt") else None
 
 
 def _fund_melden(daten, gerat, adapter_id):

@@ -52,7 +52,7 @@ class HybridProfil(unittest.TestCase):
         p = rq.hybrid_profil()[1]
         self.assertEqual(p["profil"]["nur_fc"], [3, 4])
         self.assertTrue(all(b["fc"] in (3, 4) for b in p["block"]))
-        self.assertEqual(len(p["block"]), 40)   # 36 + die Einstellungsblöcke des Wächters (0x008B, 0x008C, 0x00A0, 0x011E, 0x016E), Profil auf dem Pi seit 2026-12-17 19:40
+        self.assertEqual(len(p["block"]), 42)   # 36 + die Einstellungsblöcke des Wächters (0x008B, 0x008C, 0x00A0, 0x011E, 0x016E), Profil auf dem Pi seit 2026-12-17 19:40
 
     def test_fallbeispiele_gleich(self):
         faelle = [dict(), dict(ac=65536 - 40), dict(bat=250), dict(bms=0), dict(bv=0), dict(soc=0), dict(fehler=3, fehler_idx=2),

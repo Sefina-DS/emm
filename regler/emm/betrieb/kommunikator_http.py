@@ -114,7 +114,7 @@ class HttpKommunikator(km.Kommunikator):
                 return self.modul.lese_eintrag(g, self.k.timeout_s)
             except Exception as e:
                 return {"schluessel": g["schluessel"], "name": g["name"], "w": None, "fehler": type(e).__name__}, type(e).__name__
-        if g.get("art") == "zaehler":                         # Netzzähler: mehrere Abfragen, der Treiber setzt die Messwerte zusammen
+        if g.get("art") in ("zaehler", "messpunkt"):          # Netzzähler: mehrere Abfragen, der Treiber setzt die Messwerte zusammen
             try:
                 return self.modul.lese_zaehler(g, self.abfrage, self.k.timeout_s), None
             except http_rpc.HttpFehler as e:
@@ -153,7 +153,7 @@ class HttpKommunikator(km.Kommunikator):
         finally:
             if eigener:
                 pool.shutdown(wait=True)
-        lasten, erzeuger, zaehler, akkus = [], [], [], []
+        lasten, erzeuger, zaehler, akkus, haus = [], [], [], [], []
         t = self.jetzt()
         for g, (e, fehler) in ergebnisse:
             st = self.statistik.setdefault(g["schluessel"], {"ok": 0, "fehler": 0, "fehler_serie": 0, "letzte_antwort_ts": None})
@@ -166,6 +166,8 @@ class HttpKommunikator(km.Kommunikator):
                 st["letzte_antwort_ts"] = round(t, 3)
             if g["art"] == "akku":
                 akkus.append(e)
+            elif g["art"] == "messpunkt":
+                haus.append(self.modul.messpunkt_zeile(g, None if fehler else e, t, fehler))
             elif g["art"] == "zaehler":
                 zaehler.append(self.modul.zaehler_zeile(None if fehler else e, t, fehler))
             else:
@@ -174,7 +176,7 @@ class HttpKommunikator(km.Kommunikator):
             del self.statistik[alt]                         # Gerät aus der Liste verschwunden
         self.runde_dauer_s = round(self.jetzt() - start, 3)
         self.runden += 1
-        zeilen = list(zaehler)
+        zeilen = list(zaehler) + haus
         if lasten or erzeuger:
             zeilen.insert(0, self.modul.zeile(lasten, erzeuger, t))
         if akkus:

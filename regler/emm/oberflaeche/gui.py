@@ -9,6 +9,7 @@ Die Oberfläche schreibt NIE auf Wechselrichter.
 Aufruf: python -m emm gui [--port 8080] [--daten /mnt/emmdata/data]
 Seiten: /  (Übersicht), /lasten (Lasten), /api/jetzt, /api/tag (JSON), /api/lasten, /api/lasten/suche (JSON), POST /api/lasten/{suchen,uebernehmen,umbenennen,entfernen,analyse,analyse_abbrechen,schalten}, /einstellungen, /api/einstellungen, POST /api/einstellungen/{anlage,wr_suchen,wr_uebernehmen,wr_speichern,wr_entfernen,adapter_suchen,adapter_uebernehmen,netzzaehler_waehlen,erzeuger_uebernehmen,erzeuger_einstellen,watchdog_speichern,sicherung_speichern}, GET /api/erzeuger, GET /api/watchdog, GET /api/sicherung, POST /api/sicherung/{testen,jetzt}.
 """
+import urllib.parse
 import bisect
 import datetime
 import glob
@@ -35,6 +36,8 @@ from emm.kern import anlage
 from emm.kern import dienstnamen
 from emm.kern import lastautomatik
 from emm.kern import netzzaehler
+from emm.kern import geraetedaten
+from emm.kern import messpunkte
 from emm.kern import netzgrenze
 from emm.kern import eebus_konfig
 from emm.betrieb import aktualisierung
@@ -401,6 +404,10 @@ def geraete_einstellungen(daten, tage=7, maximal=60):
     """Aktuelle wichtige Einstellungen und die letzten Änderungen der Wechselrichter, gelesen vom Einstellungs-Wächter (nur Lesen)."""
     out = {"zeit": time.time(), "geraete": {}, "aenderungen": []}
     arten = sorted(os.path.basename(x)[len("einstellungen_"):-len(".json")] for x in glob.glob(os.path.join(daten, "konfig", "einstellungen_*.json")))
+    a = anlage.lade(daten)                                             # Dateien entfernter Geräte bleiben liegen, gezeigt wird nur, was in der Anlage steht
+    if not a.get("_fehlt"):
+        da = {n for w in a["wechselrichter"] for n in (w.get("art"), "%s%s" % (w.get("art"), (w.get("transport") or {}).get("adresse", 1)))}
+        arten = [g for g in arten if g in da]
     for g in sorted(arten, key=lambda a: (a != "hybrid", a)):          # Hybrid zuerst
         try:
             with open(os.path.join(daten, "konfig", "einstellungen_%s.json" % g), "r", encoding="utf-8") as f:
@@ -532,7 +539,7 @@ def _zugang_pruefen(daten, schluessel):
 
 
 def _einbinden(daten, d):
-    """Bindet ein Gateway (OpenDTU, Cloud) in einem Schritt ein: Anmeldung prüfen und erst bei Erfolg speichern, dann alle noch nicht eingerichteten Geräte dahinter.
+    """Bindet ein Gateway (OpenDTU, Cloud) ein: Anmeldung prüfen und erst bei Erfolg speichern, dann das Gateway aufnehmen. Die Geräte dahinter werden nie von selbst eingerichtet.
     Geschrieben wird nur auf diesem Gerät; an die Gegenstelle geht nichts als die lesende Anmeldung."""
     schluessel = str(d.get("schluessel") or "")
     g = geraeteregister.lade(daten)["geraete"].get(schluessel)
@@ -548,26 +555,9 @@ def _einbinden(daten, d):
             raise zugaenge.ZugangFehler(r.get("hinweis") or "Anmeldung nicht möglich")
         zugaenge.setzen(schluessel, d.get("benutzer"), d["passwort"], zugaenge.pfad_fuer(daten))
         angemeldet = True
-    neu, fehler = set(), []
-    for x in geraeteregister.geraete(daten):
-        if x.get("gateway") != schluessel or not (x.get("fund") or {}).get("unterstuetzt") or x.get("fund_status") == "ausgeblendet":
-            continue
-        for f in x.get("funktionen") or []:
-            if f.get("eingerichtet"):
-                continue
-            try:
-                if geraeteregister.zustand(daten, x["schluessel"], f["funktion"]) != geraeteregister.AKTIV:       # eine Funktion kann die nächste schon mit anlegen
-                    geraeteregister.einrichten(daten, x["schluessel"], f["funktion"])
-                neu.add(x["schluessel"])
-            except (geraeteregister.RegisterFehler, anlage.AnlageFehler) as e:
-                fehler.append("%s: %s" % (x.get("name"), e))
-    if not neu and fehler:
-        raise geraeteregister.RegisterFehler(" ".join(fehler))
-    if neu:
-        meldung = "Eingebunden: %d %s." % (len(neu), "Gerät" if len(neu) == 1 else "Geräte")
-    else:
-        meldung = "Anmeldung gespeichert." if angemeldet else "Hier gibt es nichts Neues einzubinden."
-    return {"ok": True, "neu": len(neu), "meldung": " ".join([meldung] + fehler)}
+    geraeteregister.aufnehmen(daten, schluessel)
+    meldung = "Anmeldung gespeichert." if angemeldet else "Eingebunden. Die Geräte dahinter richtest du in der Geräteübersicht ein."
+    return {"ok": True, "meldung": meldung}
 
 
 def _warte_auf_port(port, sekunden=15.0):
@@ -813,7 +803,32 @@ def _erzeuger_liste(daten, m, p, online, alter_g, ub, arten, je_name=None):
     grenzen = _dtu_grenzen(daten)
     for x in out:
         x.update(grenzen.get(x["name"], {}))
+    for x, e in zip(out, [e for e in eintraege if "erzeuger" in modell.rollen_von(e["art"], e)]):
+        namen = _eingang_namen(daten, e, x)
+        if namen:
+            x["eingaenge_liste"] = namen
     return out
+
+
+def _eingang_namen(daten, e, x):
+    """[{"name", "w"}] je belegtem Eingang, wenn mindestens einer einen eigenen Namen hat; `w` ist None, wo das Gerät den Eingang nicht einzeln meldet."""
+    eingaenge = [g for g in e.get("eingaenge") or [] if g.get("belegt")]
+    if not any(g.get("name") for g in eingaenge):
+        return []
+    watt = dict(enumerate(x.get("eingaenge_w") or [], 1))
+    if e["art"] == "hybrid" and x.get("ok"):                       # der Hybrid meldet seine beiden Eingänge selbst
+        watt = _hybrid_eingaenge_w(daten)
+    return [{"name": g.get("name") or "Eingang %d" % g["nr"], "w": watt.get(g["nr"])} for g in eingaenge]
+
+
+def _hybrid_eingaenge_w(daten):
+    profil = netzzaehler._profil("hybrid")
+    zeilen = geraetedaten.letzte_zeilen(daten, "hybrid", 4, 0, 12) if profil else []
+    if not zeilen or time.time() - zeilen[0].get("ts", 0) > 120:
+        return {}
+    mod, p = profil
+    m = mod.dekodiere(p, 4, 0, zeilen[0]["regs"], nur=("hybrid_pv1_w", "hybrid_pv2_w")) or {}
+    return {nr: m[k] for nr, k in ((1, "hybrid_pv1_w"), (2, "hybrid_pv2_w")) if k in m}
 
 
 def _dtu_werte(daten, t=None, max_alter=120.0):
@@ -857,7 +872,8 @@ def vorhanden(daten, akkus_gx=()):
     """Was die Anlage überhaupt hat; die Übersicht lässt die übrigen Knoten weg. Zählt die Einrichtung, nicht ob gerade Werte kommen."""
     erz = anlage.lade(daten).get("wechselrichter", [])
     rollen = [modell.rollen_von(w.get("art"), w) for w in erz]
-    akku = bool(akkus_gx) or any("speicher" in r for r in rollen) or any((x.get("akku") or {}).get("zustand") == "aktiv" for x in geraeteregister.lade(daten)["geraete"].values())
+    akku = (bool(akkus_gx) or any("speicher" in r and akkuwerte.akku_erkannt(daten, w.get("art")) is not False for w, r in zip(erz, rollen))
+            or any("akku" in (x.get("angebot") or []) and (x.get("akku") or {}).get("zustand") == "aktiv" for x in geraeteregister.lade(daten)["geraete"].values()))
     return {"solar": any("erzeuger" in r for r in rollen), "akku": akku, "lasten": bool(lasten.lade(daten)["lasten"])}
 
 
@@ -893,12 +909,14 @@ def jetzt(daten):
     akkus_gx = _akkus_gx(daten, jetzt_t)
     _summen_ueber_rollen(daten, p, m, online, netzquelle, ac, shelly_w, lasten_w, akkus_gx)
     einzeln, gesamt_kwh = _akkus_einzeln(daten, akkus_gx)
+    bereiche = messpunkte.eigene(daten)                            # Zähler im Haus mit eigener Kugel: nicht zusätzlich im Haus zeigen
+    p["haus"] = messpunkte.vom_haus(p.get("haus"), bereiche)
     if p.get("soc") is not None and einzeln and all(a["kapazitaet_kwh"] and a["soc"] is not None for a in einzeln):
         p["soc"] = sum(a["soc"] * a["kapazitaet_kwh"] for a in einzeln) / sum(a["kapazitaet_kwh"] for a in einzeln)   # Gesamtakku: nach Größe gewichtet
     h_aus = not online["hybrid"]
     ohne_hybrid = bool(getattr(m, "ohne_hybrid", False))             # Zeitachse nur aus den Zählerwerten: die Anlage hat keinen Hybrid, also auch keine Anzeige dafür
     return {
-        "zeit": time.time(), "vorhanden": vorhanden(daten, akkus_gx), "fluss": p, "alter_hybrid_s": round(alter), "netzquelle": netzquelle, "akku": dict(_cloud_entladegrenze(daten, _akku_gx_info(_akku_info(daten, m, h_aus), akkus_gx)), einzeln=einzeln, **({"kapazitaet_kwh": gesamt_kwh} if gesamt_kwh else {}), ladegrenzen=_ladegrenzen(daten, akkus_gx), hinweise=akkuwerte.hinweise(daten), details=akkuwerte.details(daten), pflege=akkupflege.zeichen(daten, time.time())),
+        "zeit": time.time(), "vorhanden": vorhanden(daten, akkus_gx), "fluss": p, "bereiche": bereiche, "alter_hybrid_s": round(alter), "netzquelle": netzquelle, "akku": dict(_cloud_entladegrenze(daten, _akku_gx_info(_akku_info(daten, m, h_aus), akkus_gx)), einzeln=einzeln, **({"kapazitaet_kwh": gesamt_kwh} if gesamt_kwh else {}), ladegrenzen=_ladegrenzen(daten, akkus_gx), hinweise=akkuwerte.hinweise(daten), details=akkuwerte.details(daten), pflege=akkupflege.zeichen(daten, time.time())),
         "geraete": {
             **({} if ohne_hybrid else {"hybrid": {"ok": online["hybrid"], "runmode": None if h_aus else m.runmode, "fehler": None if h_aus else m.fehler, "leistung_w": p["hybrid"],
                                                   "soc": p["soc"], "pv_w": None if h_aus else round(m.pv_w), "akku_w": p["akku"]}}),
@@ -1317,13 +1335,16 @@ class Handler(http.server.BaseHTTPRequestHandler):
                                                                    if sicherung_konfig.code_daten() is not None else None,
                                                                    "zustand": sicherung_konfig.zustand_lesen(), "jetzt": time.time()}))
             elif pfad == "/api/geraete/akku_werte":
-                self._senden(200, "application/json", json.dumps({"akkus": _akkus_gx(self.daten)}))          # auch ohne Netzzähler lesbar
+                self._senden(200, "application/json", json.dumps({"akkus": _akkus_gx(self.daten) + akkuwerte.wechselrichter_werte(self.daten)}))          # auch ohne Netzzähler lesbar
             elif pfad == "/api/geraete/dtu_werte":
                 self._senden(200, "application/json", json.dumps(_dtu_werte(self.daten)))
             elif pfad == "/api/geraete":
                 self._senden(200, "application/json", json.dumps(_geraete_antwort(self.daten)))
             elif pfad == "/api/cloud":
                 self._senden(200, "application/json", json.dumps(_cloud_antwort(self.daten)))
+            elif pfad == "/api/geraete/ueberwachung":
+                q = urllib.parse.parse_qs(urllib.parse.urlsplit(self.path).query)
+                self._senden(200, "application/json", json.dumps(regler_ampel.ueberwachung_stand(self.daten, (q.get("schluessel") or [""])[0])))
             elif pfad == "/api/geraete/suche":
                 self._senden(200, "application/json", json.dumps(geraetesuche.status(self.daten)))
             elif pfad == "/api/erzeuger":
@@ -1528,6 +1549,11 @@ class Handler(http.server.BaseHTTPRequestHandler):
                     raise anlage.AnlageFehler("Zum Regeln freigeben braucht die ausdrückliche Bestätigung (bestaetigt)")
                 regler_dienst.speichern_wahl(self.daten, namen)
                 self._senden(200, "application/json", json.dumps({"ok": True, "einstellung": regler_dienst.lade(self.daten)}))
+            elif pfad == "/api/geraete/ueberwachung":
+                an = d.get("an")
+                if an is not None and (not isinstance(an, bool) or d.get("bestaetigt") is not True):
+                    raise anlage.AnlageFehler("Die Überwachung schalten braucht Ja oder Nein und die ausdrückliche Bestätigung (bestaetigt)")
+                self._senden(200, "application/json", json.dumps(regler_ampel.ueberwachung_setzen(self.daten, str(d.get("schluessel")), an)))
             elif pfad == "/api/regler/schutz":
                 an = d.get("an")
                 if an is not None and (not isinstance(an, bool) or d.get("bestaetigt") is not True):
@@ -1612,10 +1638,22 @@ class Handler(http.server.BaseHTTPRequestHandler):
                     self.daten, d.get("schluessel"), d.get("funktion"), d.get("aktiv")), ok=True)))
             elif pfad == "/api/einstellungen/modbus_suchen":
                 self._senden(200, "application/json", json.dumps({"ok": True, "gestartet": modbus_suche.suche_starten(self.daten, d.get("netz"))}))
+            elif pfad == "/api/geraete/uebernehmen":
+                self._senden(200, "application/json", json.dumps(dict(geraeteregister.aufnehmen(self.daten, d.get("schluessel")), ok=True)))
+            elif pfad == "/api/geraete/teil":
+                self._senden(200, "application/json", json.dumps(dict(geraeteregister.teil_setzen(
+                    self.daten, d.get("schluessel"), d.get("teil"), d.get("an"), d.get("name"), d.get("weg") or None), ok=True)))
+            elif pfad == "/api/geraete/messpunkt_kugel":
+                g = next((x for x in geraeteregister.geraete(self.daten) if x.get("schluessel") == d.get("schluessel")), {})
+                messpunkte.einstellen(self.daten, g.get("quelle"), d.get("eigen"))
+                self._senden(200, "application/json", json.dumps({"ok": True, "hinweis": "Gespeichert."}))
+            elif pfad == "/api/geraete/messpunkt":
+                self._senden(200, "application/json", json.dumps(dict(geraeteregister.messpunkt_setzen(
+                    self.daten, d.get("schluessel"), d.get("an"), d.get("name"), d.get("weg") or None), ok=True)))
             elif pfad == "/api/geraete/einrichten":
                 self._senden(200, "application/json", json.dumps(dict(geraeteregister.einrichten(
                     self.daten, d.get("schluessel"), d.get("funktion"), d.get("name"), d.get("komponente"), d.get("ausgang"), d.get("nennleistung_w"),
-                    d.get("auf_shelly") is True, d.get("weg") or None), ok=True)))
+                    d.get("auf_shelly") is True, d.get("weg") or None, d.get("nutzung")), ok=True)))
             elif pfad == "/api/cloud/anbinden":
                 geraete = cloudkonto.anbinden(self.daten, d.get("anbieter"), d.get("email"), d.get("passwort"), d.get("land"))
                 funde = geraeteregister.funde_cloud("anker", cloudkonto.ANBIETER["anker"], geraete)
@@ -1650,7 +1688,9 @@ class Handler(http.server.BaseHTTPRequestHandler):
             elif pfad == "/api/geraete/suche_starten":
                 self._senden(200, "application/json", json.dumps({"ok": True, "gestartet": geraetesuche.starten(self.daten)}))
             elif pfad == "/api/geraete/suchauswahl":
-                self._senden(200, "application/json", json.dumps({"ok": True, "auswahl": geraetesuche.speichere_auswahl(self.daten, d.get("auswahl"))}))
+                if d.get("adapter") is not None:
+                    geraetesuche.speichere_adapterwahl(self.daten, d.get("adapter"))
+                self._senden(200, "application/json", json.dumps({"ok": True, "auswahl": geraetesuche.speichere_auswahl(self.daten, d.get("auswahl") or {})}))
             elif pfad == "/api/einstellungen/dtu_einrichten":
                 self._senden(200, "application/json", json.dumps(_dtu_einrichten(self.daten, d)))
             elif pfad == "/api/einstellungen/dtu_beenden":
@@ -1711,6 +1751,12 @@ def _geraete_antwort(daten):
         if x.get("art") == "http-geraet":
             ip = str(x.get("schluessel"))[len("http-geraet:"):]
             x.update(ip=ip, regelweg=netzleistung.weg(daten, ip), gefuehrt=ip in gefuehrt)
+    haus = messpunkte.werte(daten)
+    eigen = {m["quelle"] for m in messpunkte.liste(daten) if m.get("eigen")}
+    for x in liste:
+        if x.get("messpunkt"):
+            x["haus_w"] = (haus.get(x.get("quelle")) or {}).get("w")
+            x["haus_eigen"] = x.get("quelle") in eigen
     return {"geraete": liste, "akku": geraeteregister.akku_paket(daten)}
 
 
